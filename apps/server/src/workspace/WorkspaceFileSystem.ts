@@ -182,6 +182,19 @@ export const make = Effect.gen(function* () {
     // Chips ask as soon as an agent's message renders, and touching a network
     // path makes Windows sign in to its host with the user's NTLM credentials.
     if (!path.isAbsolute(expandedPath) || isNetworkPath(expandedPath)) return null;
+    const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+      ? yield* serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+          Effect.orElseSucceed(() => false),
+        )
+      : false;
+    if (!allowOutOfWorkspaceReads) {
+      const withinKnownWorkspace = yield* knownWorkspaces.assertContains(expandedPath).pipe(
+        Effect.as(true),
+        Effect.catch(() => Effect.succeed(false)),
+      );
+      if (!withinKnownWorkspace) return null;
+    }
     const stat = yield* fileSystem.stat(expandedPath).pipe(Effect.option);
     // Server state files answer like missing paths, as readFile refuses them.
     if (stat._tag === "None" || (yield* isServerInternalPath(expandedPath))) return null;
@@ -277,10 +290,78 @@ export const make = Effect.gen(function* () {
       });
     }
     if (path.isAbsolute(hostPath)) {
+      const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+        ? yield* serverSettings.value.getSettings.pipe(
+            Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
       // Native realpath hands Windows a `\\?\` path as written, `..` included,
       // so a network path must be the resolved one the check above approved.
       // Others keep POSIX `link/..` semantics, which resolving first would change.
       const absolutePath = isNetworkPath(hostPath) ? path.resolve(hostPath) : hostPath;
+      if (!allowOutOfWorkspaceReads && !isNetworkPath(hostPath)) {
+        const realWorkspaceRoot = yield* Effect.tryPromise({
+          try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+          catch: (cause) =>
+            new WorkspaceFileSystemOperationError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
+              resolvedPath: absolutePath,
+              operationPath: input.cwd,
+              operation: "realpath-workspace-root",
+              cause,
+            }),
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              input.allowMissing === true &&
+              (error.cause as NodeJS.ErrnoException).code === "ENOENT",
+            () => Effect.succeed(null),
+          ),
+        );
+        // Reject lexically outside paths before touching the filesystem to avoid an existence oracle.
+        if (
+          realWorkspaceRoot === null ||
+          (!KnownWorkspaces.isWithinRoot(
+            path,
+            path.resolve(absolutePath),
+            path.resolve(input.cwd),
+          ) &&
+            !KnownWorkspaces.isWithinRoot(path, path.resolve(absolutePath), realWorkspaceRoot))
+        ) {
+          return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+          });
+        }
+        const realTargetPath = yield* Effect.tryPromise({
+          try: () => NodeFSP.realpath(absolutePath),
+          catch: (cause) =>
+            new WorkspaceFileSystemOperationError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
+              resolvedPath: absolutePath,
+              operationPath: absolutePath,
+              operation: "realpath-target",
+              cause,
+            }),
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              input.allowMissing === true &&
+              (error.cause as NodeJS.ErrnoException).code === "ENOENT",
+            () => Effect.succeed(null),
+          ),
+        );
+        if (realTargetPath !== null && !isInsideRealRoot(realWorkspaceRoot, realTargetPath)) {
+          return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+          });
+        }
+        return { relativePath: requestedPath, realTargetPath };
+      }
       const realTargetPath = yield* Effect.tryPromise({
         try: () => NodeFSP.realpath(absolutePath),
         catch: (cause) =>
@@ -299,39 +380,6 @@ export const make = Effect.gen(function* () {
           () => Effect.succeed(null),
         ),
       );
-      const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-        ? yield* serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-            Effect.orElseSucceed(() => false),
-          )
-        : false;
-      if (realTargetPath !== null && !allowOutOfWorkspaceReads) {
-        const realWorkspaceRoot = yield* Effect.tryPromise({
-          try: () => NodeFSP.realpath(path.resolve(input.cwd)),
-          catch: (cause) =>
-            new WorkspaceFileSystemOperationError({
-              workspaceRoot: input.cwd,
-              relativePath: input.relativePath,
-              resolvedPath: realTargetPath,
-              operationPath: input.cwd,
-              operation: "realpath-workspace-root",
-              cause,
-            }),
-        }).pipe(
-          Effect.catchIf(
-            (error) =>
-              input.allowMissing === true &&
-              (error.cause as NodeJS.ErrnoException).code === "ENOENT",
-            () => Effect.succeed(null),
-          ),
-        );
-        if (realWorkspaceRoot === null || !isInsideRealRoot(realWorkspaceRoot, realTargetPath)) {
-          return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
-            workspaceRoot: input.cwd,
-            relativePath: input.relativePath,
-          });
-        }
-      }
       return { relativePath: requestedPath, realTargetPath };
     }
 

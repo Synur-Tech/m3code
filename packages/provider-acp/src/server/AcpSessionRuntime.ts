@@ -1456,6 +1456,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ),
     );
   }
+  const effectiveSpawnEnv = options.spawn.env ?? process.env;
   const containedTargetCommand =
     linuxCgroupLease === undefined || NodePath.isAbsolute(spawnCommand.command)
       ? spawnCommand.command
@@ -1463,7 +1464,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           const resolved = resolveLinuxCgroupTargetCommand(
             spawnCommand.command,
             options.spawn.cwd ?? options.cwd,
-            { ...process.env, ...options.spawn.env },
+            effectiveSpawnEnv,
           );
           if (resolved !== undefined) return resolved;
           return yield* new EffectAcpErrors.AcpSpawnError({
@@ -1480,7 +1481,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           args: spawnCommand.args,
           name: "acp",
           threadId: yield* AgentScopeThreadId,
-          env: { ...process.env, ...options.spawn.env },
+          env: effectiveSpawnEnv,
         });
   const scopedSpawnCommand =
     scopedLaunch === undefined ? spawnCommand : { ...scopedLaunch, shell: false };

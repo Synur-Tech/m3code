@@ -11,7 +11,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_RUNTIME_MODE, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
@@ -305,7 +305,7 @@ export function createDraft(
     checkoutPath: "",
     enabled: true,
     startFromOrigin: true,
-    runtimeMode: "full-access",
+    runtimeMode: DEFAULT_RUNTIME_MODE,
   };
 }
 

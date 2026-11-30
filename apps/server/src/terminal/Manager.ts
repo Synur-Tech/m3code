@@ -1715,7 +1715,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {}, {
+    sanitize: settings.sanitizeProviderEnvironment,
+  });
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {
@@ -2855,94 +2857,94 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const startResult = yield* Effect.result(
       Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
+        const shellCandidates = yield* resolveShellCandidates(
+          shellResolver,
+          platform,
+          baseEnv,
+          session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+        ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+        const terminalEnv = createTerminalSpawnEnv(
+          baseEnv,
+          session.runtimeEnv,
+          platform,
+          yield* HostProcess.HomeDirectory,
+          session.threadId,
+        );
+        // Append managed install directories so agent commands resolve without shadowing user/system tools.
+        if (
+          options.managedBinaryCacheDir !== undefined &&
+          options.managedBinaryToolsDir !== undefined
+        ) {
+          const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
+            cacheDir: options.managedBinaryCacheDir,
+            toolsDir: options.managedBinaryToolsDir,
+            platform,
+            architecture,
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+          if (managedDirectories.length > 0) {
+            const delimiter = platform === "win32" ? ";" : ":";
+            const pathKey =
+              platform === "win32"
+                ? (Object.keys(terminalEnv).find(
+                    (candidate) => candidate.toLowerCase() === "path",
+                  ) ?? "PATH")
+                : "PATH";
+            const merged = mergePathEntries(
+              terminalEnv[pathKey],
+              managedDirectories.join(delimiter),
               platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
-            const terminalEnv = createTerminalSpawnEnv(
-              baseEnv,
-              session.runtimeEnv,
-              platform,
-              yield* HostProcess.HomeDirectory,
-              session.threadId,
             );
-            // Append managed install directories so agent commands resolve without shadowing user/system tools.
-            if (
-              options.managedBinaryCacheDir !== undefined &&
-              options.managedBinaryToolsDir !== undefined
-            ) {
-              const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
-                cacheDir: options.managedBinaryCacheDir,
-                toolsDir: options.managedBinaryToolsDir,
-                platform,
-                architecture,
-              }).pipe(
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.provideService(Path.Path, path),
-              );
-              if (managedDirectories.length > 0) {
-                const delimiter = platform === "win32" ? ";" : ":";
-                const pathKey =
-                  platform === "win32"
-                    ? (Object.keys(terminalEnv).find(
-                        (candidate) => candidate.toLowerCase() === "path",
-                      ) ?? "PATH")
-                    : "PATH";
-                const merged = mergePathEntries(
-                  terminalEnv[pathKey],
-                  managedDirectories.join(delimiter),
-                  platform,
-                );
-                if (merged !== undefined) {
-                  terminalEnv[pathKey] = merged;
-                }
-              }
+            if (merged !== undefined) {
+              terminalEnv[pathKey] = merged;
             }
-            const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
-            ptyProcess = spawnResult.process;
-            startedShell = spawnResult.shellLabel;
+          }
+        }
+        const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
+        ptyProcess = spawnResult.process;
+        startedShell = spawnResult.shellLabel;
 
-            const processPid = ptyProcess.pid;
-            let eventsActivated = false;
+        const processPid = ptyProcess.pid;
+        let eventsActivated = false;
 
-            let eventStamp: ReturnType<typeof advanceEventSequence> = {
-              updatedAt: session.updatedAt,
-              sequence: session.eventSequence,
-            };
-            yield* modifyManagerState((state) => {
-              session.process = ptyProcess;
-              session.shell = spawnResult.shell;
-              session.pid = processPid;
-              session.status = "running";
-              // onExit may replay an exit immediately; accept it before subscribing.
-              session.unsubscribeData = spawnResult.process.onData((data) => {
-                if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
-                  return;
-                }
-                if (eventsActivated) runFork(drainProcessEvents(session, processPid));
-              });
-              session.unsubscribeExit = spawnResult.process.onExit((event) => {
-                if (!enqueueProcessEvent(session, processPid, { type: "exit", event })) {
-                  return;
-                }
-                if (eventsActivated) runFork(drainProcessEvents(session, processPid));
-              });
-              eventStamp = advanceEventSequence(session);
-              return [undefined, state] as const;
-            });
+        let eventStamp: ReturnType<typeof advanceEventSequence> = {
+          updatedAt: session.updatedAt,
+          sequence: session.eventSequence,
+        };
+        yield* modifyManagerState((state) => {
+          session.process = ptyProcess;
+          session.shell = spawnResult.shell;
+          session.pid = processPid;
+          session.status = "running";
+          // onExit may replay an exit immediately; accept it before subscribing.
+          session.unsubscribeData = spawnResult.process.onData((data) => {
+            if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
+              return;
+            }
+            if (eventsActivated) runFork(drainProcessEvents(session, processPid));
+          });
+          session.unsubscribeExit = spawnResult.process.onExit((event) => {
+            if (!enqueueProcessEvent(session, processPid, { type: "exit", event })) {
+              return;
+            }
+            if (eventsActivated) runFork(drainProcessEvents(session, processPid));
+          });
+          eventStamp = advanceEventSequence(session);
+          return [undefined, state] as const;
+        });
 
-            yield* publishEvent({
-              type: eventType,
-              threadId: session.threadId,
-              terminalId: session.terminalId,
-              sequence: eventStamp.sequence,
-              snapshot: snapshot(session),
-            });
-            // Publish startup before draining any events replayed during subscription.
-            eventsActivated = true;
-            if (session.processEventDrainRunning) runFork(drainProcessEvents(session, processPid));
+        yield* publishEvent({
+          type: eventType,
+          threadId: session.threadId,
+          terminalId: session.terminalId,
+          sequence: eventStamp.sequence,
+          snapshot: snapshot(session),
+        });
+        // Publish startup before draining any events replayed during subscription.
+        eventsActivated = true;
+        if (session.processEventDrainRunning) runFork(drainProcessEvents(session, processPid));
       }),
     );
 

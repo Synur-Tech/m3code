@@ -2481,6 +2481,17 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        const currentSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        if (
+          !currentSettings.allowAgentAutoEnableScheduledTasks &&
+          !existing.enabled &&
+          input.enabled === true
+        ) {
+          return yield* failure(
+            "capability_denied",
+            "Agents cannot enable disabled scheduled tasks while allowAgentAutoEnableScheduledTasks is off. Enable it manually in Settings.",
+          );
+        }
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           title: input.title ?? existing.title,

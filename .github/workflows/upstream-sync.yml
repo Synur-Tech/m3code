@@ -5,10 +5,7 @@ on:
     - cron: "17 3 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: upstream-sync
@@ -19,18 +16,24 @@ env:
   UPSTREAM_BRANCH: main
   TARGET_BRANCH: main
   SYNC_BRANCH: sync/upstream
+  CANDIDATE_BRANCH: sync/upstream-candidate
 
 jobs:
-  sync:
+  merge:
     if: github.repository != 'pingdotgg/t3code'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      result: ${{ steps.merge.outputs.result }}
+      sha: ${{ steps.merge.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.TARGET_BRANCH }}
           fetch-depth: 0
 
-      - name: Merge upstream
+      - name: Merge upstream without executing repo code
         id: merge
         run: |
           git config user.name "upstream-sync"
@@ -39,56 +42,64 @@ jobs:
           git remote add upstream "$UPSTREAM_REPO"
           git fetch --no-tags upstream "$UPSTREAM_BRANCH"
           if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" HEAD; then
-            echo "result=uptodate" >> "$GITHUB_OUTPUT"; exit 0
+            echo "result=uptodate" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if git merge --no-edit -m "Merge upstream/$UPSTREAM_BRANCH" "upstream/$UPSTREAM_BRANCH"; then
+            git push --force origin "HEAD:refs/heads/$CANDIDATE_BRANCH"
             echo "result=merged" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           else
             git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
             git merge --abort
             echo "result=conflict" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Push sync branch for review
-        if: steps.merge.outputs.result == 'merged'
-        run: git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+  verify:
+    needs: merge
+    if: needs.merge.outputs.result == 'merged'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          fetch-depth: 0
 
       - name: Drop checkout credentials before running merged code
-        if: steps.merge.outputs.result == 'merged'
         uses: ./.github/actions/drop-checkout-credentials
 
       - name: Fork invariants
-        if: steps.merge.outputs.result == 'merged'
-        id: guard
-        run: |
-          if scripts/check-fork-invariants.sh > "$RUNNER_TEMP/guard.txt" 2>&1; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: scripts/check-fork-invariants.sh
 
       - name: Set up dependencies
-        if: steps.guard.outputs.ok == 'true'
         uses: ./.github/actions/setup-ci-deps
 
       - name: Typecheck and test fork code
-        if: steps.guard.outputs.ok == 'true'
-        id: verify
         run: |
-          {
-            vp run typecheck &&
-            (cd packages/provider-omp && vp run test) &&
-            (cd packages/provider-noname && vp run test) &&
-            (cd apps/server && vp test run src/inference)
-          } > "$RUNNER_TEMP/guard.txt" 2>&1 \
-            && echo "ok=true" >> "$GITHUB_OUTPUT" \
-            || { tail -60 "$RUNNER_TEMP/guard.txt" > "$RUNNER_TEMP/tail.txt"; mv "$RUNNER_TEMP/tail.txt" "$RUNNER_TEMP/guard.txt"; echo "ok=false" >> "$GITHUB_OUTPUT"; }
+          vp run typecheck
+          (cd packages/provider-omp && vp run test)
+          (cd packages/provider-noname && vp run test)
+          (cd apps/server && vp test run src/inference)
 
-      - name: Open or update sync PR
-        if: steps.verify.outputs.ok == 'true'
+  publish:
+    needs: [merge, verify]
+    if: always() && (needs.merge.outputs.result == 'merged' || needs.merge.outputs.result == 'conflict')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Promote verified candidate to sync branch and open PR
+        if: needs.merge.outputs.result == 'merged' && needs.verify.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ needs.merge.outputs.sha }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs/heads/$SYNC_BRANCH" -X PATCH -f sha="$CANDIDATE_SHA" -F force=true \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/heads/$SYNC_BRANCH" -f sha="$CANDIDATE_SHA"
           existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$SYNC_BRANCH" --base "$TARGET_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -z "$existing" ]; then
             gh pr create --repo "$GITHUB_REPOSITORY" \
@@ -99,17 +110,17 @@ jobs:
           fi
 
       - name: Report problem
-        if: steps.merge.outputs.result == 'conflict' || (steps.merge.outputs.result == 'merged' && steps.verify.outputs.ok != 'true')
+        if: needs.merge.outputs.result == 'conflict' || (needs.merge.outputs.result == 'merged' && needs.verify.result != 'success')
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ steps.merge.outputs.result }}
+          RESULT: ${{ needs.merge.outputs.result }}
         run: |
           if [ "$RESULT" = conflict ]; then
             title="Upstream sync: merge conflicts"
-            detail="Conflicting files:"$'\n\n```\n'"$(cat "$RUNNER_TEMP/conflicts.txt")"$'\n```'
+            detail="Automatic merge with \`upstream/$UPSTREAM_BRANCH\` had conflicts."
           else
             title="Upstream sync: checks failed"
-            detail="Merge was clean but checks failed. Nothing was pushed to $TARGET_BRANCH; the merge is on branch $SYNC_BRANCH:"$'\n\n```\n'"$(cat "$RUNNER_TEMP/guard.txt")"$'\n```'
+            detail="Merge was clean but verification failed. Nothing was promoted to \`$SYNC_BRANCH\` or \`$TARGET_BRANCH\`; inspect candidate branch \`$CANDIDATE_BRANCH\`."
           fi
           body="$detail"$'\n\n'"Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"Resolve locally: \`git fetch upstream && git merge upstream/$UPSTREAM_BRANCH\`"
           printf '## %s\n\n%s\n' "$title" "$body" >> "$GITHUB_STEP_SUMMARY"

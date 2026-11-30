@@ -25,7 +25,12 @@ const lastForwardedFor = (
   if (typeof forwarded !== "string") return undefined;
   const entries = forwarded
     .split(",")
-    .map((entry) => entry.trim().replace(/^\[|\]$/g, ""))
+    .map((entry) =>
+      entry
+        .trim()
+        .replace(/^\[|\]$/g, "")
+        .replace(/^::ffff:/i, ""),
+    )
     .filter((entry) => entry.length > 0);
   return entries.at(-1);
 };
