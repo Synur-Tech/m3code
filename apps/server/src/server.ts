@@ -298,14 +298,10 @@ const layerResourceMonitor = ResourceMonitor.layer.pipe(
   Layer.provideMerge(layerDesktopHostChannel),
 );
 
-const layerHostPowerMonitor = HostPowerMonitor.layer.pipe(
-  Layer.provide(layerDesktopHostChannel),
-);
+const layerHostPowerMonitor = HostPowerMonitor.layer.pipe(Layer.provide(layerDesktopHostChannel));
 
 // A fresh receiver layer would open a second reader on the desktop host channel fd.
-const layerDesktopAppUpdate = DesktopAppUpdate.layer.pipe(
-  Layer.provide(layerDesktopHostChannel),
-);
+const layerDesktopAppUpdate = DesktopAppUpdate.layer.pipe(Layer.provide(layerDesktopHostChannel));
 
 const layerBackground = BackgroundPolicy.layer.pipe(
   Layer.provide(layerHostPowerMonitor),
@@ -553,6 +549,7 @@ const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(layerWorkspaceEntries),
   Layer.provide(layerKnownWorkspaces),
+  Layer.provide(layerServerSettings),
 );
 
 const layerWorkspace = Layer.mergeAll(
@@ -1367,9 +1364,7 @@ const layerMakeServer = Layer.unwrap(
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,
       routerConfig: HTTP_ROUTER_CONFIG,
-    }).pipe(
-      Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
-    );
+    }).pipe(Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)));
     const layerServerApplication = Layer.mergeAll(
       layerRoutes,
       layerHttpListening,

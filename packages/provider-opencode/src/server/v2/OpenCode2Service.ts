@@ -1,4 +1,5 @@
 import { Service } from "@opencode/client/effect/service";
+import { isAmbientHostSecretName } from "@t3tools/provider-core/server/instanceEnvironment";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -75,7 +76,7 @@ export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdate
     });
     const command = yield* resolveSpawnCommand(launch.command, launch.args, {
       env: input.environment,
-      extendEnv: true,
+      extendEnv: false,
       bypassNpmShim: true,
     });
     // The service spawns without a shell; stopping it first would leave nothing running.
@@ -94,9 +95,17 @@ export const replaceOutdatedService = Effect.fn("OpenCode2Service.replaceOutdate
       .pipe(Effect.option, Effect.map(Option.flatMap(decodeServiceConfig)));
     // The CLI passes configured variables but never lets them move the registration file.
     const { XDG_STATE_HOME: _state, ...configured } = Option.getOrUndefined(config)?.env ?? {};
-    const env: Record<string, string> = {};
+    const hostEnv = yield* HostProcess.Environment;
+    const env: Record<string, string | undefined> = {};
     for (const [name, value] of Object.entries({ ...input.environment, ...configured })) {
       if (value !== undefined) env[name] = value;
+    }
+    // `@opencode/client` spawns with `{ ...process.env, ...env }`, which would restore
+    // ambient host secrets stripped from `input.environment` unless explicitly masked.
+    for (const key of Object.keys(hostEnv)) {
+      if (!(key in env) && isAmbientHostSecretName(key)) {
+        env[key] = undefined;
+      }
     }
 
     if ((yield* Service.discover({ file, version })) !== undefined) return;

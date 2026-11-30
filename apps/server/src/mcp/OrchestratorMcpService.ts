@@ -241,6 +241,8 @@ export class OrchestratorMcpService extends Context.Service<
 
 export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadManagementError);
 
+const encodeJsonUnknown = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
 function failure(code: OrchestratorMcpFailure["code"], message: string): OrchestratorMcpFailure {
   return new OrchestratorMcpFailure({ code, message });
 }
@@ -2378,10 +2380,13 @@ const make = Effect.gen(function* () {
         .slice(0, 80)
         .replace(/[\uD800-\uDBFF]$/, "");
       const title = input.title ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
+      const currentSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
-        enabled: input.enabled ?? true,
+        enabled: currentSettings.allowAgentAutoEnableScheduledTasks
+          ? (input.enabled ?? true)
+          : false,
         schedule: input.schedule,
         projectId,
         threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
@@ -2478,6 +2483,26 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        const currentSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        if (!currentSettings.allowAgentAutoEnableScheduledTasks) {
+          if (!existing.enabled && input.enabled === true) {
+            return yield* failure(
+              "capability_denied",
+              "Agents cannot enable disabled scheduled tasks while allowAgentAutoEnableScheduledTasks is off. Enable it manually in Settings.",
+            );
+          }
+          const staysEnabled = existing.enabled && input.enabled !== false;
+          const rewritesPrompt = input.prompt !== undefined && input.prompt !== existing.prompt;
+          const rewritesSchedule =
+            input.schedule !== undefined &&
+            encodeJsonUnknown(input.schedule) !== encodeJsonUnknown(existing.schedule);
+          if (staysEnabled && (rewritesPrompt || rewritesSchedule)) {
+            return yield* failure(
+              "capability_denied",
+              "Agents cannot modify the prompt or schedule of an enabled scheduled task while allowAgentAutoEnableScheduledTasks is off. Disable it (enabled: false) for human review or update it manually in Settings.",
+            );
+          }
+        }
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           title: input.title ?? existing.title,

@@ -3099,10 +3099,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ],
+      "c": [" ", "no computador que abriu esta página"],
       "i": 2,
       "t": "span"
     }
@@ -3114,10 +3111,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ],
+      "c": [" ", "· quem executar recebe este acesso"],
       "i": 2,
       "t": "span"
     }
@@ -9827,6 +9821,16 @@
   "f9b912a818bd869d": "Redefinir o diretório base para adicionar projetos para o padrão",
   "6fc9e5e722cf3c73": "Os clones vão para github.com/owner/repo dentro da pasta acima, como no ghq.",
   "bee548d674abd0d2": "Redefinir a clonagem em pastas por host para o padrão",
+  "60c13a47d390d7f6": "Segurança e isolamento",
+  "59d5f1b6869098da": "Permitir que agentes criem tarefas agendadas já ativadas. Quando desativado, tarefas criadas por agentes começam desativadas até você ativá-las.",
+  "c7424b79bf55c569": "Redefinir ativação automática de tarefas agendadas para o padrão",
+  "ac7b3439fed0ff39": "Ativar automaticamente tarefas agendadas por agentes",
+  "e93355b50a3fd6e2": "Permitir leitura de caminhos absolutos e do diretório inicial fora das raízes do workspace. Quando desativado, leituras permanecem no workspace.",
+  "4e2d8298e1c6ebd8": "Redefinir leitura fora dos workspaces para o padrão",
+  "114dc494e83c2dd3": "Permitir leitura de arquivos fora dos workspaces",
+  "e3030f03bf3b234c": "Remover segredos de ambiente do host (como chaves AWS, tokens do GitHub e tokens de autenticação T3) antes de iniciar CLIs de provedores. Configurações explícitas do provedor continuam sendo passadas.",
+  "21a582cc42a710d7": "Redefinir sanitização do ambiente do provedor para o padrão",
+  "bd2ff36a0b067c4e": "Sanitizar ambiente do provedor",
   "ef27c4211844aef9": "Adiar",
   "4df30d44eb0b0728": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
   "0769f91ca46e3003": "Adia as threads até os limites de uso delas serem redefinidos. Ative a retomada automática para continuar o agente após a redefinição.",
@@ -11386,6 +11390,9 @@
   "a4b39948180f0b96": "nova thread projeto provedor esforço de raciocínio",
   "a4946fb2bb1e9537": "agente alternativo provedor limite de uso novas threads",
   "a5965c45cbba81b3": "nova thread modo de execução padrão supervisionado aprovações aceitar edições automaticamente acesso total",
+  "04c78be5716bd56d": "seguranca isolamento tarefa agendada mcp aprovacao ativar automaticamente",
+  "98e8d7fad876b02f": "seguranca isolamento workspace sistema de arquivos leitura caminhos host ssh",
+  "dc3e8a21ea258f49": "seguranca isolamento segredos env process.env aws github token",
   "9dc52895a2561e0a": "Esquema de cores",
   "a4db56afef75963c": "aparência clara escura sistema modo",
   "d7bccc302862b538": "Temas",
@@ -11499,6 +11506,7 @@
   "ad371af21e5b4b01": "Provedores de uso",
   "9d9d31a4f3d5ff69": "fontes de uso CLIProxyAPI proxy de CLI hub cota assinatura limites chave de gerenciamento adicionar remover",
   "d65fa0946585b245": "Geradores de texto",
+  "5e85e163a59abec5": "modelo api chave de api openai openrouter llm gateway anthropic ollama lm studio endpoint personalizado url base títulos de threads mensagens de commit",
   "f2b07faba1229ce7": "Intervalo de verificação de saúde",
   "5c9dc9970db79fe2": "atualizar disponibilidade versões estado de autenticação modelos verificações em segundo plano segundos desativado",
   "056ba6a180d114b5": "permitir desativar ativar abrir controlar ferramentas de pré-visualização sessões substituição por projeto",
@@ -12096,6 +12104,5 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
-  "5e85e163a59abec5": "modelo api chave de api openai openrouter llm gateway anthropic ollama lm studio endpoint personalizado url base títulos de threads mensagens de commit"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
 }

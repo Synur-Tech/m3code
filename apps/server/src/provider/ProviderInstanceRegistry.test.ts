@@ -715,8 +715,10 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         path.join(fixtures.claudeHomePath, ".claude.json"),
         '{"oauthAccount":{"organizationUuid":"fake-org"}}',
       );
+      const requests: Array<string> = [];
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
+          requests.push(request.url);
           if (request.url.endsWith("/api/oauth/usage")) {
             return HttpClientResponse.fromWeb(
               request,
@@ -761,35 +763,25 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(instance).toBeDefined();
       const before = yield* instance!.snapshot.refresh;
       expect(before.usageLimits?.windows[0]?.usedPercent).toBe(100);
-      expect(before.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
+      expect(before.usageLimits?.resetCredits).toBeUndefined();
       const outcome = yield* instance!.consumeResetCredit!(undefined).pipe(Effect.result);
-      return { outcome, after: yield* instance!.snapshot.getSnapshot };
+      return { outcome, after: yield* instance!.snapshot.getSnapshot, requests };
     }).pipe(
       // macOS logins live in the Keychain, where resets are never read.
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provide(layerTest),
     );
 
-  it.live.skipIf(windowsHost)("refreshes Claude usage after redeeming a reset", () =>
-    Effect.gen(function* () {
-      const { outcome, after } = yield* redeemClaudeReset({
-        result: "reset",
-        usageFailsAfterClaim: false,
-      });
-      expect(outcome).toMatchObject({ _tag: "Success", success: "reset" });
-      expect(after.usageLimits?.windows[0]?.usedPercent).toBe(0);
-    }),
-  );
-
   it.live.skipIf(windowsHost)(
-    "reports Claude's answer when a claim changed nothing and the re-probe fails",
+    "disables Claude OAuth reset-credit scraping and returns noCredit without contacting Anthropic",
     () =>
       Effect.gen(function* () {
-        const { outcome } = yield* redeemClaudeReset({
-          result: "already_used",
-          usageFailsAfterClaim: true,
+        const { outcome, requests } = yield* redeemClaudeReset({
+          result: "reset",
+          usageFailsAfterClaim: false,
         });
-        expect(outcome).toMatchObject({ _tag: "Success", success: "alreadyRedeemed" });
+        expect(outcome).toMatchObject({ _tag: "Success", success: "noCredit" });
+        expect(requests).toEqual([]);
       }),
   );
 

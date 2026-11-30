@@ -1,7 +1,11 @@
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthSettingsWriteScope,
+  requiredScopesForServerSettingsPatch,
+} from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -192,6 +196,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
+  const accessWritableEnvironments = useEnvironmentsWithScope(
+    selectedTargets,
+    AuthAccessWriteScope,
+  );
   const projectSelected = selectedProjectKey !== null;
   const targets = resolveMobileSettingsTargets(
     selectedTargets,
@@ -210,6 +218,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const canWriteSettings =
     targets.length > 0 &&
     targets.every((target) => writableEnvironments.has(target.environment.environmentId));
+  const canWriteAccess =
+    targets.length > 0 &&
+    targets.every((target) => accessWritableEnvironments.has(target.environment.environmentId));
   const displayTargets = pendingWrites > 0 && pendingTargets !== null ? pendingTargets : targets;
   const hasConnectedSelection = targets.length > 0;
   const reference = displayTargets[0] ?? null;
@@ -229,10 +240,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       };
       return;
     }
+    const requiredScopes = requiredScopesForServerSettingsPatch(patch);
     if (
       !hasConnectedSelection ||
       !targets.every((target) =>
-        readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
+        requiredScopes.every((scope) =>
+          readEnvironmentScope(target.environment.environmentId, scope),
+        ),
       )
     )
       return;
@@ -407,6 +421,53 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
+                {projectSelected ? null : (
+                  <SettingsSection title={gt("Security & isolation")}>
+                    <SettingsSwitchRow
+                      icon="doc.text"
+                      label={gt("Auto-enable agent-scheduled tasks")}
+                      subtitle={managedSubtitle(
+                        "allowAgentAutoEnableScheduledTasks",
+                        gt(
+                          "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+                        ),
+                      )}
+                      value={uniform("allowAgentAutoEnableScheduledTasks")}
+                      disabled={
+                        !canWriteAccess || disabledFor("allowAgentAutoEnableScheduledTasks")
+                      }
+                      onValueChange={(value) =>
+                        write({ allowAgentAutoEnableScheduledTasks: value })
+                      }
+                    />
+                    <SettingsSwitchRow
+                      icon="folder.fill"
+                      label={gt("Allow reading files outside workspaces")}
+                      subtitle={managedSubtitle(
+                        "allowOutOfWorkspaceFileReads",
+                        gt(
+                          "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+                        ),
+                      )}
+                      value={uniform("allowOutOfWorkspaceFileReads")}
+                      disabled={!canWriteAccess || disabledFor("allowOutOfWorkspaceFileReads")}
+                      onValueChange={(value) => write({ allowOutOfWorkspaceFileReads: value })}
+                    />
+                    <SettingsSwitchRow
+                      icon="eye.slash"
+                      label={gt("Sanitize provider environment")}
+                      subtitle={managedSubtitle(
+                        "sanitizeProviderEnvironment",
+                        gt(
+                          "Strip ambient host secrets before launching provider CLIs. Explicit provider settings still pass through.",
+                        ),
+                      )}
+                      value={uniform("sanitizeProviderEnvironment")}
+                      disabled={!canWriteAccess || disabledFor("sanitizeProviderEnvironment")}
+                      onValueChange={(value) => write({ sanitizeProviderEnvironment: value })}
+                    />
+                  </SettingsSection>
+                )}
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>
             ) : null}
