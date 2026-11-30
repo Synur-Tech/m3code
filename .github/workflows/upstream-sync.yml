@@ -151,6 +151,8 @@ jobs:
                   gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
                 fi
               fi
+              echo "::error::Could not create pull request automatically; open it manually at $compare_url"
+              exit 1
             fi
           fi
 

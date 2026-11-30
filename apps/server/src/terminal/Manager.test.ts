@@ -265,6 +265,9 @@ interface CreateManagerOptions {
   shouldSanitizeProviderEnvironment?: Parameters<
     typeof TerminalManager.makeWithOptions
   >[0]["shouldSanitizeProviderEnvironment"];
+  shouldPreserveAwsForProviderInstance?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["shouldPreserveAwsForProviderInstance"];
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
 }
@@ -322,6 +325,11 @@ const createManager = (
           : {}),
         ...(options.shouldSanitizeProviderEnvironment !== undefined
           ? { shouldSanitizeProviderEnvironment: options.shouldSanitizeProviderEnvironment }
+          : {}),
+        ...(options.shouldPreserveAwsForProviderInstance !== undefined
+          ? {
+              shouldPreserveAwsForProviderInstance: options.shouldPreserveAwsForProviderInstance,
+            }
           : {}),
         ...(options.managedBinaryCacheDir === undefined
           ? {}
@@ -2722,6 +2730,46 @@ it.layer(
 
         expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
         expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBe("npm_host");
+      }),
+  );
+
+  it.effect(
+    "preserves AWS host credentials only for Claude Bedrock terminals, not non-Claude provider terminals",
+    () =>
+      Effect.gen(function* () {
+        const codexInstanceId = ProviderInstanceId.make("codex_work");
+        const claudeInstanceId = ProviderInstanceId.make("claude_bedrock");
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: {
+            CLAUDE_CODE_USE_BEDROCK: "1",
+            AWS_ACCESS_KEY_ID: "AKIAHOST",
+            AWS_SECRET_ACCESS_KEY: "aws-secret",
+            GITHUB_TOKEN: "ghp_host",
+            NPM_TOKEN: "npm_host",
+          },
+          resolveProviderInstanceEnvironment: (_requestedId, env) => Effect.succeed({ ...env }),
+          shouldPreserveAwsForProviderInstance: (requestedId) =>
+            Effect.succeed(requestedId === claudeInstanceId),
+        });
+
+        yield* manager.open(
+          openInput({ terminalId: "codex-term", providerInstanceId: codexInstanceId }),
+        );
+        yield* manager.open(
+          openInput({ terminalId: "claude-term", providerInstanceId: claudeInstanceId }),
+        );
+
+        // Codex terminal strips AWS_* even though CLAUDE_CODE_USE_BEDROCK=1 is in host env.
+        expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[0]?.env.AWS_SECRET_ACCESS_KEY).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[0]?.env.GITHUB_TOKEN).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBeUndefined();
+
+        // Claude Bedrock terminal preserves AWS_* while still stripping non-AWS ambient secrets.
+        expect(ptyAdapter.spawnInputs[1]?.env.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
+        expect(ptyAdapter.spawnInputs[1]?.env.AWS_SECRET_ACCESS_KEY).toBe("aws-secret");
+        expect(ptyAdapter.spawnInputs[1]?.env.GITHUB_TOKEN).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[1]?.env.NPM_TOKEN).toBeUndefined();
       }),
   );
 

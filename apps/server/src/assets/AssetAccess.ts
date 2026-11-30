@@ -394,6 +394,26 @@ const readImageDimensionsFromHeader = (filePath: string) =>
     Effect.orElseSucceed((): ImageDimensions | null => null),
   );
 
+const isAllowedByWorkspacePolicy = Effect.fn("AssetAccess.isAllowedByWorkspacePolicy")(function* (
+  candidatePath: string,
+) {
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+    ? yield* serverSettings.value.getSettings.pipe(
+        Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+        Effect.orElseSucceed(() => false),
+      )
+    : false;
+  if (allowOutOfWorkspaceReads) return true;
+  const knownWorkspaces = yield* Effect.serviceOption(KnownWorkspaces.KnownWorkspaces);
+  return Option.isSome(knownWorkspaces)
+    ? yield* knownWorkspaces.value.assertContains(candidatePath).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      )
+    : false;
+});
+
 const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMediaFileAsset")(
   function* (input: {
     readonly requestedPath: string;
@@ -434,29 +454,14 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
-    if (input.expectedCanonicalPath === undefined) {
-      const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-      const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-        ? yield* serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-            Effect.orElseSucceed(() => false),
-          )
-        : false;
-      if (!allowOutOfWorkspaceReads) {
-        const knownWorkspaces = yield* Effect.serviceOption(KnownWorkspaces.KnownWorkspaces);
-        const withinKnownWorkspace = Option.isSome(knownWorkspaces)
-          ? yield* knownWorkspaces.value.assertContains(canonicalFile).pipe(
-              Effect.as(true),
-              Effect.orElseSucceed(() => false),
-            )
-          : false;
-        if (!withinKnownWorkspace) {
-          return yield* new AssetWorkspaceAssetNotFoundError({
-            resource: input.resource,
-            checkedPath: input.requestedPath,
-          });
-        }
-      }
+    if (
+      input.expectedCanonicalPath === undefined &&
+      !(yield* isAllowedByWorkspacePolicy(canonicalFile))
+    ) {
+      return yield* new AssetWorkspaceAssetNotFoundError({
+        resource: input.resource,
+        checkedPath: input.requestedPath,
+      });
     }
     const download =
       input.resource._tag === "media-file" && input.resource.disposition === "attachment";
@@ -516,6 +521,17 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
     const path = yield* Path.Path;
     const fileSystem = yield* FileSystem.FileSystem;
     const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+    if (input.resource._tag === "draft-workspace-file") {
+      const realWorkspaceRoot = yield* fileSystem
+        .realPath(input.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (realWorkspaceRoot === null || !(yield* isAllowedByWorkspacePolicy(realWorkspaceRoot))) {
+        return yield* new AssetWorkspaceAssetNotFoundError({
+          resource: input.resource,
+          checkedPath: input.requestedPath,
+        });
+      }
+    }
     const relativePath = path.isAbsolute(input.requestedPath)
       ? path.relative(input.workspaceRoot, input.requestedPath)
       : input.requestedPath;
@@ -551,9 +567,14 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
           }),
       ),
     );
-    if (!canonicalFile) {
+    if (
+      !canonicalFile ||
+      (input.resource._tag === "draft-workspace-file" &&
+        !(yield* isAllowedByWorkspacePolicy(canonicalFile)))
+    ) {
       return yield* new AssetWorkspaceAssetNotFoundError({
         resource: input.resource,
+        checkedPath: input.requestedPath,
       });
     }
     if (isDraftMedia) {
@@ -1096,23 +1117,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       Effect.orElseSucceed(() => null),
     );
     if (canonicalFile !== claims.filePath) return null;
-    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-    const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-      ? yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-          Effect.orElseSucceed(() => false),
-        )
-      : false;
-    if (!allowOutOfWorkspaceReads) {
-      const knownWorkspaces = yield* Effect.serviceOption(KnownWorkspaces.KnownWorkspaces);
-      const withinKnownWorkspace = Option.isSome(knownWorkspaces)
-        ? yield* knownWorkspaces.value.assertContains(canonicalFile).pipe(
-            Effect.as(true),
-            Effect.orElseSucceed(() => false),
-          )
-        : false;
-      if (!withinKnownWorkspace) return null;
-    }
+    if (!(yield* isAllowedByWorkspacePolicy(canonicalFile))) return null;
     const mimeType = claims.download
       ? "application/octet-stream"
       : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
@@ -1139,8 +1144,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       workspaceRoot: claims.workspaceRoot,
       relativePath: claims.relativePath,
     });
+    if (!exactWorkspaceFile || !(yield* isAllowedByWorkspacePolicy(exactWorkspaceFile))) {
+      return null;
+    }
     // Checked again here: a link can be repointed after its URL was issued.
-    return exactWorkspaceFile && isWorkspacePreviewEntryPath(exactWorkspaceFile)
+    return isWorkspacePreviewEntryPath(exactWorkspaceFile)
       ? ({ kind: "file", path: exactWorkspaceFile } satisfies ResolvedAsset)
       : null;
   }
@@ -1152,7 +1160,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     relativePath: joinedRelativePath,
     previewBaseRelativePath: claims.baseRelativePath,
   });
-  return workspaceFile
+  return workspaceFile && (yield* isAllowedByWorkspacePolicy(workspaceFile))
     ? ({ kind: "file", path: workspaceFile, renderIntent: "file-preview" } satisfies ResolvedAsset)
     : null;
 });

@@ -394,6 +394,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             );
             for (const input of [
               { cwd: "/", relativePath: "/etc/passwd" },
+              { cwd: "/", relativePath: "//etc/passwd" },
               { cwd: "/", relativePath: "etc/passwd" },
             ]) {
               const error = yield* strictService.readFile(input).pipe(Effect.flip);

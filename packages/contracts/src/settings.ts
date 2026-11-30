@@ -1436,7 +1436,7 @@ export const ServerSettings = Schema.Struct({
   allowAgentAutoEnableScheduledTasks: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  /** When false (default), projects.readFile restricts absolute and ~/ paths to the workspace root. */
+  /** When false (default), projects.readFile and asset URLs restrict file reads to known workspaces. */
   allowOutOfWorkspaceFileReads: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

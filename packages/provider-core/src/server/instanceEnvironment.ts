@@ -68,7 +68,7 @@ function findEnvFlag(
   return found;
 }
 
-function usesClaudeBedrock(
+export function usesClaudeBedrock(
   baseEnv: NodeJS.ProcessEnv,
   environment?: ProviderInstanceEnvironment,
   overrideEnv?: NodeJS.ProcessEnv | null,
@@ -101,11 +101,9 @@ export function sanitizeHostEnvironment(
   baseEnv: NodeJS.ProcessEnv,
   options?: {
     readonly preserveAws?: boolean;
-    readonly overrideEnv?: NodeJS.ProcessEnv | null;
   },
 ): NodeJS.ProcessEnv {
-  const preserveAws =
-    options?.preserveAws ?? usesClaudeBedrock(baseEnv, undefined, options?.overrideEnv);
+  const preserveAws = options?.preserveAws ?? false;
   const sanitized: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     if (preserveAws && key.toUpperCase().startsWith("AWS_")) {
@@ -121,7 +119,7 @@ export function sanitizeHostEnvironment(
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
   baseEnv: NodeJS.ProcessEnv = process.env,
-  options?: { readonly sanitize?: boolean },
+  options?: { readonly sanitize?: boolean; readonly preserveAws?: boolean },
 ) {
   const host = yield* Effect.serviceOption(ProviderHost);
   const sanitize =
@@ -135,7 +133,7 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
 
   const initialEnv = sanitize
     ? sanitizeHostEnvironment(baseEnv, {
-        preserveAws: usesClaudeBedrock(baseEnv, environment),
+        preserveAws: options?.preserveAws ?? false,
       })
     : baseEnv;
   if (!environment || environment.length === 0) {

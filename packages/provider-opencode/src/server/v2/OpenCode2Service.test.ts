@@ -101,6 +101,13 @@ it.layer(NodeServices.layer)("replaceOutdatedService", (it) => {
             ELECTRON_RUN_AS_NODE: undefined,
           },
         });
+        const spawnEnv = service.ensure.mock.calls[0]?.[0]?.env as Record<
+          string,
+          string | undefined
+        >;
+        expect(spawnEnv).toBeDefined();
+        expect(Object.hasOwn(spawnEnv, "GITHUB_TOKEN")).toBe(true);
+        expect(spawnEnv.GITHUB_TOKEN).toBeUndefined();
       }),
   );
 });

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { mergeProviderInstanceEnvironment } from "./instanceEnvironment.ts";
+import { mergeProviderInstanceEnvironment, usesClaudeBedrock } from "./instanceEnvironment.ts";
 
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([
@@ -152,7 +152,7 @@ describe("mergeProviderInstanceEnvironment", () => {
   );
 
   it.effect(
-    "preserves AWS credentials when CLAUDE_CODE_USE_BEDROCK is enabled in base or provider env",
+    "strips AWS credentials by default even when CLAUDE_CODE_USE_BEDROCK is set, and preserves them only with preserveAws",
     () =>
       Effect.gen(function* () {
         const awsBaseEnv = {
@@ -165,10 +165,21 @@ describe("mergeProviderInstanceEnvironment", () => {
           GITHUB_TOKEN: "ghp_secret",
           T3CODE_DEV_AUTH_TOKEN: "dev-token",
         };
-
-        const fromBase = yield* mergeProviderInstanceEnvironment(undefined, {
+        const bedrockHostEnv = {
           ...awsBaseEnv,
           CLAUDE_CODE_USE_BEDROCK: "1",
+        };
+
+        // Non-Claude providers do not pass preserveAws, so AWS_* keys stay stripped even when
+        // CLAUDE_CODE_USE_BEDROCK=1 is present on the host.
+        const defaultNonClaude = yield* mergeProviderInstanceEnvironment(undefined, bedrockHostEnv);
+        expect(defaultNonClaude).toEqual({
+          PATH: "/bin",
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        });
+
+        const fromBase = yield* mergeProviderInstanceEnvironment(undefined, bedrockHostEnv, {
+          preserveAws: usesClaudeBedrock(bedrockHostEnv),
         });
         expect(fromBase).toEqual({
           PATH: "/bin",
@@ -180,9 +191,15 @@ describe("mergeProviderInstanceEnvironment", () => {
           CLAUDE_CODE_USE_BEDROCK: "1",
         });
 
+        const bedrockInstanceEnv = [
+          { name: "CLAUDE_CODE_USE_BEDROCK", value: "true", sensitive: false },
+        ] as const;
         const fromProviderEnv = yield* mergeProviderInstanceEnvironment(
-          [{ name: "CLAUDE_CODE_USE_BEDROCK", value: "true", sensitive: false }],
+          bedrockInstanceEnv,
           awsBaseEnv,
+          {
+            preserveAws: usesClaudeBedrock(awsBaseEnv, bedrockInstanceEnv),
+          },
         );
         expect(fromProviderEnv).toEqual({
           PATH: "/bin",

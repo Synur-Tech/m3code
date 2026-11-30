@@ -412,7 +412,51 @@ describe("AssetAccess", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("resolves relative media paths from the thread workspace, including outside it", () =>
+  it.effect(
+    "rejects relative draft-workspace-file assets for unknown cwd unless allowOutOfWorkspaceFileReads is enabled",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const unknownDir = yield* fs.makeTempDirectoryScoped({
+          prefix: UNKNOWN_WORKSPACE_PREFIX,
+        });
+        yield* fs.writeFile(path.join(unknownDir, "shot.png"), screenshotPng);
+        yield* fs.writeFileString(path.join(unknownDir, "clip.mp4"), "video bytes");
+        yield* fs.writeFileString(path.join(unknownDir, "report.html"), "<h1>report</h1>");
+
+        for (const relativePath of ["shot.png", "clip.mp4", "report.html"]) {
+          const error = yield* issueAssetUrl({
+            resource: { _tag: "draft-workspace-file", cwd: unknownDir, path: relativePath },
+          }).pipe(Effect.flip);
+          expect(error._tag).toBe("AssetWorkspaceAssetNotFoundError");
+        }
+
+        const optedInLayer = ServerSettings.ServerSettingsService.layerTest({
+          allowOutOfWorkspaceFileReads: true,
+        });
+        for (const relativePath of ["shot.png", "clip.mp4", "report.html"]) {
+          const issued = yield* issueAssetUrl({
+            resource: { _tag: "draft-workspace-file", cwd: unknownDir, path: relativePath },
+          }).pipe(Effect.provide(optedInLayer));
+          const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const separator = suffix.indexOf("/");
+          const token = suffix.slice(0, separator);
+          const fileName = suffix.slice(separator + 1);
+
+          // If allowOutOfWorkspaceFileReads is later disabled, resolving the token also fails closed.
+          expect(yield* resolveAsset(token, fileName)).toBeNull();
+          expect(
+            yield* resolveAsset(token, fileName).pipe(Effect.provide(optedInLayer)),
+          ).toMatchObject({
+            kind: "file",
+            path: yield* fs.realPath(path.join(unknownDir, relativePath)),
+          });
+        }
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("resolves relative media paths from the thread workspace within known workspaces", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
