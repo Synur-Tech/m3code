@@ -112,4 +112,33 @@ describe("mergeProviderInstanceEnvironment", () => {
       });
     }),
   );
+
+  it.effect(
+    "strips ambient host secrets by default while preserving explicit provider overrides and opt-out",
+    () =>
+      Effect.gen(function* () {
+        const baseEnv = {
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          GITHUB_TOKEN: "ghp_secret",
+          T3CODE_DEV_AUTH_TOKEN: "dev-token",
+          MY_CUSTOM_PRIVATE_KEY: "priv",
+        };
+
+        const sanitized = yield* mergeProviderInstanceEnvironment(
+          [{ name: "GITHUB_TOKEN", value: "explicit-token", sensitive: true }],
+          baseEnv,
+        );
+        expect(sanitized).toEqual({
+          PATH: "/bin",
+          GITHUB_TOKEN: "explicit-token",
+        });
+
+        const unsanitized = yield* mergeProviderInstanceEnvironment(undefined, baseEnv, {
+          sanitize: false,
+        });
+        expect(unsanitized).toEqual(baseEnv);
+      }),
+  );
 });

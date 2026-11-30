@@ -1432,6 +1432,18 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Application-layer E2EE for remote WebSocket clients. */
   e2eeMode: E2eeMode.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_E2EE_MODE))),
+  /** When false (default), scheduled tasks created by agents start disabled until a human enables them. */
+  allowAgentAutoEnableScheduledTasks: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /** When false (default), projects.readFile restricts absolute and ~/ paths to the workspace root. */
+  allowOutOfWorkspaceFileReads: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  /** When true (default), strips ambient host secrets from process.env before launching provider CLIs. */
+  sanitizeProviderEnvironment: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
 
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
@@ -1908,6 +1920,9 @@ export const ServerSettingsPatch = Schema.Struct({
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   remoteTransportPolicy: Schema.optionalKey(RemoteTransportPolicy),
   e2eeMode: Schema.optionalKey(E2eeMode),
+  allowAgentAutoEnableScheduledTasks: Schema.optionalKey(Schema.Boolean),
+  allowOutOfWorkspaceFileReads: Schema.optionalKey(Schema.Boolean),
+  sanitizeProviderEnvironment: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
@@ -2057,11 +2072,17 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
-      changesAccess = true;
-    } else if (
+    if (
+      key === "requireConnectDeviceApproval" ||
+      key === "enablePreviewTunnel" ||
       key === "remoteTransportPolicy" ||
       key === "e2eeMode" ||
+      key === "allowAgentAutoEnableScheduledTasks" ||
+      key === "allowOutOfWorkspaceFileReads" ||
+      key === "sanitizeProviderEnvironment"
+    ) {
+      changesAccess = true;
+    } else if (
       key === "providers" ||
       key === "providerInstances" ||
       key === "usageLimitSources" ||

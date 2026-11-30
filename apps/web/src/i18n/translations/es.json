@@ -3099,10 +3099,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ],
+      "c": [" ", "en el ordenador que abrió esta página"],
       "i": 2,
       "t": "span"
     }
@@ -3114,10 +3111,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ],
+      "c": [" ", "· quien lo ejecute obtiene este acceso"],
       "i": 2,
       "t": "span"
     }
@@ -9827,6 +9821,16 @@
   "f9b912a818bd869d": "Restablecer el directorio base para añadir proyectos al valor predeterminado",
   "6fc9e5e722cf3c73": "Los clones van a github.com/owner/repo dentro de la carpeta de arriba, como en ghq.",
   "bee548d674abd0d2": "Restablecer clonar en carpetas del host al valor predeterminado",
+  "60c13a47d390d7f6": "Security & isolation",
+  "59d5f1b6869098da": "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+  "c7424b79bf55c569": "Reset agent scheduled task auto-enable to default",
+  "ac7b3439fed0ff39": "Auto-enable agent-scheduled tasks",
+  "e93355b50a3fd6e2": "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+  "4e2d8298e1c6ebd8": "Reset out-of-workspace file reads to default",
+  "114dc494e83c2dd3": "Allow reading files outside workspaces",
+  "e3030f03bf3b234c": "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
+  "21a582cc42a710d7": "Reset provider environment sanitization to default",
+  "bd2ff36a0b067c4e": "Sanitize provider environment",
   "ef27c4211844aef9": "Posponer",
   "4df30d44eb0b0728": "Reanuda automáticamente los hilos cuando se restablecen sus límites de uso. Puedes cancelar la reanudación automática en cada hilo.",
   "0769f91ca46e3003": "Pospone los hilos hasta que se restablezcan sus límites de uso. Activa la reanudación automática para que el agente continúe tras el restablecimiento.",
@@ -11383,6 +11387,9 @@
   "a4b39948180f0b96": "hilo nuevo proyecto proveedor esfuerzo de razonamiento",
   "a4946fb2bb1e9537": "alternativo agente proveedor sin uso hilos nuevos",
   "a5965c45cbba81b3": "hilo nuevo modo de ejecución predeterminado supervisado aprobaciones aceptar ediciones automáticamente acceso total",
+  "04c78be5716bd56d": "security isolation scheduled task mcp approval auto enable",
+  "98e8d7fad876b02f": "security isolation workspace filesystem read host paths ssh",
+  "dc3e8a21ea258f49": "security isolation secrets env process.env aws github token",
   "9dc52895a2561e0a": "Esquema de colores",
   "a4db56afef75963c": "apariencia claro oscuro modo del sistema",
   "d7bccc302862b538": "Temas",
@@ -11496,6 +11503,7 @@
   "ad371af21e5b4b01": "Proveedores de uso",
   "9d9d31a4f3d5ff69": "fuentes de uso CLIProxyAPI proxy de CLI hub cuota suscripción límites gestión clave añadir quitar",
   "d65fa0946585b245": "Generadores de texto",
+  "5e85e163a59abec5": "modelo api clave de api openai openrouter llm gateway anthropic ollama lm studio endpoint personalizado url base títulos de hilos mensajes de commit",
   "f2b07faba1229ce7": "Intervalo de comprobación de estado",
   "5c9dc9970db79fe2": "actualizar disponibilidad versiones estado de autenticación modelos sondeos en segundo plano segundos desactivado",
   "056ba6a180d114b5": "permitir desactivar activar abrir controlar herramientas de vista previa sesiones proyecto anulación",
@@ -12093,6 +12101,5 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
-  "5e85e163a59abec5": "modelo api clave de api openai openrouter llm gateway anthropic ollama lm studio endpoint personalizado url base títulos de hilos mensajes de commit"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
 }

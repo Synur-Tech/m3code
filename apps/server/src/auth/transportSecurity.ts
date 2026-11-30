@@ -16,23 +16,30 @@ export type RequestTransportKind = "loopback" | "tailscale" | "tunnel" | "lan-or
 
 const TUNNEL_HEADERS = ["cf-connecting-ip", "cf-ray"] as const;
 
-const firstForwardedFor = (headers: HttpServerRequest.HttpServerRequest["headers"]): string | undefined => {
+const PROXY_FORWARDING_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip"] as const;
+
+const lastForwardedFor = (
+  headers: HttpServerRequest.HttpServerRequest["headers"],
+): string | undefined => {
   const forwarded = headers["x-forwarded-for"];
   if (typeof forwarded !== "string") return undefined;
-  return forwarded
-    .split(",")[0]
-    ?.trim()
-    .replace(/^\[|\]$/g, "");
+  const entries = forwarded
+    .split(",")
+    .map((entry) => entry.trim().replace(/^\[|\]$/g, ""))
+    .filter((entry) => entry.length > 0);
+  return entries.at(-1);
 };
+
+const hasProxyForwardingHeaders = (
+  headers: HttpServerRequest.HttpServerRequest["headers"],
+): boolean => PROXY_FORWARDING_HEADERS.some((header) => headers[header] !== undefined);
 
 const isTailscaleAddress = (address: string): boolean =>
   isSharedAddressSpaceHost(address) || isTailnetHost(address);
 
 /**
- * Classifies the request by transport origin. A loopback peer with forwarding
- * headers is a local proxy (Tailscale Serve, cloudflared): the client it
- * forwards for decides the kind, so a tunnel through a local process is still
- * a tunnel.
+ * Classifies the request by transport origin. For loopback proxies, reads the
+ * rightmost X-Forwarded-For entry and never classifies proxied requests as `loopback`.
  */
 export const classifyRequestTransport = (
   request: Pick<HttpServerRequest.HttpServerRequest, "remoteAddress" | "headers">,
@@ -46,10 +53,9 @@ export const classifyRequestTransport = (
   const normalizedPeer = peer.replace(/^::ffff:/i, "");
   if (isTailscaleAddress(normalizedPeer)) return "tailscale";
   if (isLocalLoopbackHost(normalizedPeer)) {
-    const forwarded = firstForwardedFor(headers);
-    if (forwarded === undefined) return "loopback";
-    if (isTailscaleAddress(forwarded)) return "tailscale";
-    if (isLocalLoopbackHost(forwarded)) return "loopback";
+    if (!hasProxyForwardingHeaders(headers)) return "loopback";
+    const forwarded = lastForwardedFor(headers);
+    if (forwarded !== undefined && isTailscaleAddress(forwarded)) return "tailscale";
     return "lan-or-proxy";
   }
   return "lan-or-proxy";

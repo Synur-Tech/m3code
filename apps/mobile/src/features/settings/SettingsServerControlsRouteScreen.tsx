@@ -407,6 +407,51 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
+                {projectSelected ? null : (
+                  <SettingsSection title={gt("Security & isolation")}>
+                    <SettingsSwitchRow
+                      icon="doc.text"
+                      label={gt("Auto-enable agent-scheduled tasks")}
+                      subtitle={managedSubtitle(
+                        "allowAgentAutoEnableScheduledTasks",
+                        gt(
+                          "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+                        ),
+                      )}
+                      value={uniform("allowAgentAutoEnableScheduledTasks")}
+                      disabled={disabledFor("allowAgentAutoEnableScheduledTasks")}
+                      onValueChange={(value) =>
+                        write({ allowAgentAutoEnableScheduledTasks: value })
+                      }
+                    />
+                    <SettingsSwitchRow
+                      icon="folder.fill"
+                      label={gt("Allow reading files outside workspaces")}
+                      subtitle={managedSubtitle(
+                        "allowOutOfWorkspaceFileReads",
+                        gt(
+                          "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+                        ),
+                      )}
+                      value={uniform("allowOutOfWorkspaceFileReads")}
+                      disabled={disabledFor("allowOutOfWorkspaceFileReads")}
+                      onValueChange={(value) => write({ allowOutOfWorkspaceFileReads: value })}
+                    />
+                    <SettingsSwitchRow
+                      icon="eye.slash"
+                      label={gt("Sanitize provider environment")}
+                      subtitle={managedSubtitle(
+                        "sanitizeProviderEnvironment",
+                        gt(
+                          "Strip ambient host secrets before launching provider CLIs. Explicit provider settings still pass through.",
+                        ),
+                      )}
+                      value={uniform("sanitizeProviderEnvironment")}
+                      disabled={disabledFor("sanitizeProviderEnvironment")}
+                      onValueChange={(value) => write({ sanitizeProviderEnvironment: value })}
+                    />
+                  </SettingsSection>
+                )}
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>
             ) : null}

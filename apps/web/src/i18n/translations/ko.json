@@ -3098,10 +3098,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "(이 페이지를 연 컴퓨터)"
-      ],
+      "c": [" ", "(이 페이지를 연 컴퓨터)"],
       "i": 2,
       "t": "span"
     }
@@ -3113,10 +3110,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
-      ],
+      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"],
       "i": 2,
       "t": "span"
     }
@@ -9789,6 +9783,16 @@
   "f9b912a818bd869d": "프로젝트 추가 기본 디렉터리 기본값으로 재설정",
   "6fc9e5e722cf3c73": "ghq처럼 위 폴더 아래 github.com/owner/repo에 복제합니다.",
   "bee548d674abd0d2": "호스트 폴더로 복제 기본값으로 재설정",
+  "60c13a47d390d7f6": "Security & isolation",
+  "59d5f1b6869098da": "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+  "c7424b79bf55c569": "Reset agent scheduled task auto-enable to default",
+  "ac7b3439fed0ff39": "Auto-enable agent-scheduled tasks",
+  "e93355b50a3fd6e2": "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+  "4e2d8298e1c6ebd8": "Reset out-of-workspace file reads to default",
+  "114dc494e83c2dd3": "Allow reading files outside workspaces",
+  "e3030f03bf3b234c": "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
+  "21a582cc42a710d7": "Reset provider environment sanitization to default",
+  "bd2ff36a0b067c4e": "Sanitize provider environment",
   "ef27c4211844aef9": "다시 알림",
   "4df30d44eb0b0728": "사용량 한도가 초기화되면 스레드를 자동으로 재개합니다. 각 스레드에서 자동 재개를 취소할 수 있습니다.",
   "0769f91ca46e3003": "사용량 한도가 초기화될 때까지 스레드를 미룹니다. 초기화 후 에이전트를 계속하려면 자동 재개를 사용하세요.",
@@ -11341,6 +11345,9 @@
   "a4b39948180f0b96": "새 스레드 프로젝트 제공자 추론 수준",
   "a4946fb2bb1e9537": "대체 에이전트 제공자 사용량 소진 새 스레드",
   "a5965c45cbba81b3": "새 스레드 기본 런타임 모드 감독 승인 편집 자동 수락 전체 액세스",
+  "04c78be5716bd56d": "security isolation scheduled task mcp approval auto enable",
+  "98e8d7fad876b02f": "security isolation workspace filesystem read host paths ssh",
+  "dc3e8a21ea258f49": "security isolation secrets env process.env aws github token",
   "9dc52895a2561e0a": "색 구성표",
   "a4db56afef75963c": "모양 라이트 다크 시스템 모드",
   "d7bccc302862b538": "테마",
@@ -11454,6 +11461,7 @@
   "ad371af21e5b4b01": "사용량 제공자",
   "9d9d31a4f3d5ff69": "사용량 소스 CLIProxyAPI CLI 프록시 허브 할당량 구독 한도 관리 키 추가 제거",
   "d65fa0946585b245": "텍스트 생성기",
+  "5e85e163a59abec5": "모델 API API 키 OpenAI OpenRouter LLM Gateway Anthropic Ollama LM Studio 사용자 지정 엔드포인트 기본 URL 스레드 제목 커밋 메시지",
   "f2b07faba1229ce7": "상태 확인 간격",
   "5c9dc9970db79fe2": "새로 고침 가용성 버전 인증 상태 모델 백그라운드 검사 초 끔",
   "056ba6a180d114b5": "허용 끄기 켜기 열기 조작 미리 보기 도구 세션 프로젝트 재정의",
@@ -12048,6 +12056,5 @@
   "27d76249d09eb69f": "검토 가이드 준비됨",
   "faa3bb26abb39c93": "검토 가이드 실패",
   "b7df38b7d8792d78": "가이드 열기",
-  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다",
-  "5e85e163a59abec5": "모델 API API 키 OpenAI OpenRouter LLM Gateway Anthropic Ollama LM Studio 사용자 지정 엔드포인트 기본 URL 스레드 제목 커밋 메시지"
+  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다"
 }

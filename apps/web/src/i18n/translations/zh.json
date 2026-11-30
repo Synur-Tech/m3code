@@ -3103,10 +3103,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "位于打开此页面的计算机上"
-      ],
+      "c": [" ", "位于打开此页面的计算机上"],
       "i": 2,
       "t": "span"
     }
@@ -3118,10 +3115,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· 运行它的任何人都会获得此访问权限"
-      ],
+      "c": [" ", "· 运行它的任何人都会获得此访问权限"],
       "i": 2,
       "t": "span"
     }
@@ -9844,6 +9838,16 @@
   "f9b912a818bd869d": "重置添加项目基础目录为默认值",
   "6fc9e5e722cf3c73": "克隆的仓库会放到上方文件夹下的 github.com/owner/repo 中，与 ghq 相同。",
   "bee548d674abd0d2": "重置克隆到主机文件夹为默认值",
+  "60c13a47d390d7f6": "Security & isolation",
+  "59d5f1b6869098da": "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+  "c7424b79bf55c569": "Reset agent scheduled task auto-enable to default",
+  "ac7b3439fed0ff39": "Auto-enable agent-scheduled tasks",
+  "e93355b50a3fd6e2": "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+  "4e2d8298e1c6ebd8": "Reset out-of-workspace file reads to default",
+  "114dc494e83c2dd3": "Allow reading files outside workspaces",
+  "e3030f03bf3b234c": "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
+  "21a582cc42a710d7": "Reset provider environment sanitization to default",
+  "bd2ff36a0b067c4e": "Sanitize provider environment",
   "ef27c4211844aef9": "暂缓",
   "4df30d44eb0b0728": "用量限制重置后自动继续会话。你可以在每个会话中取消自动继续。",
   "0769f91ca46e3003": "将会话暂缓到用量限制重置。开启自动继续后，智能体会在重置后接着工作。",
@@ -11412,6 +11416,9 @@
   "a4b39948180f0b96": "新会话 项目 提供方 推理强度",
   "a4946fb2bb1e9537": "备用 智能体 提供方 用量用尽 新会话",
   "a5965c45cbba81b3": "新会话 默认 运行时 模式 监督 批准 自动接受编辑 完全访问",
+  "04c78be5716bd56d": "security isolation scheduled task mcp approval auto enable",
+  "98e8d7fad876b02f": "security isolation workspace filesystem read host paths ssh",
+  "dc3e8a21ea258f49": "security isolation secrets env process.env aws github token",
   "9dc52895a2561e0a": "配色模式",
   "a4db56afef75963c": "外观 浅色 深色 系统 模式",
   "d7bccc302862b538": "主题",
@@ -11525,6 +11532,7 @@
   "ad371af21e5b4b01": "用量数据提供方",
   "9d9d31a4f3d5ff69": "用量来源 CLIProxyAPI CLI 代理 hub 配额 订阅 限制 管理 密钥 添加 移除",
   "d65fa0946585b245": "文本生成器",
+  "5e85e163a59abec5": "模型 api api 密钥 openai openrouter llm gateway anthropic ollama lm studio 自定义 端点 base url 会话标题 提交信息",
   "f2b07faba1229ce7": "健康检查间隔",
   "5c9dc9970db79fe2": "刷新 可用性 版本 认证状态 模型 后台 探测 秒 关闭",
   "056ba6a180d114b5": "允许 禁用 启用 打开 操控 预览 工具 智能体会话 项目 覆盖",
@@ -12123,6 +12131,5 @@
   "27d76249d09eb69f": "审查导览已就绪",
   "faa3bb26abb39c93": "审查导览生成失败",
   "b7df38b7d8792d78": "打开导览",
-  "9e91e9a77b664e4e": "无法开始生成审查导览",
-  "5e85e163a59abec5": "模型 api api 密钥 openai openrouter llm gateway anthropic ollama lm studio 自定义 端点 base url 会话标题 提交信息"
+  "9e91e9a77b664e4e": "无法开始生成审查导览"
 }

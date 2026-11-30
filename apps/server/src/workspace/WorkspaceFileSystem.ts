@@ -18,11 +18,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
@@ -165,6 +167,7 @@ export const make = Effect.gen(function* () {
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
   const toHostPath = (requestedPath: string) =>
     toHostDrivePath(requestedPath).pipe(
@@ -296,6 +299,39 @@ export const make = Effect.gen(function* () {
           () => Effect.succeed(null),
         ),
       );
+      const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+        ? yield* serverSettings.value.getSettings.pipe(
+            Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+      if (realTargetPath !== null && !allowOutOfWorkspaceReads) {
+        const realWorkspaceRoot = yield* Effect.tryPromise({
+          try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+          catch: (cause) =>
+            new WorkspaceFileSystemOperationError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
+              resolvedPath: realTargetPath,
+              operationPath: input.cwd,
+              operation: "realpath-workspace-root",
+              cause,
+            }),
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              input.allowMissing === true &&
+              (error.cause as NodeJS.ErrnoException).code === "ENOENT",
+            () => Effect.succeed(null),
+          ),
+        );
+        if (realWorkspaceRoot === null || !isInsideRealRoot(realWorkspaceRoot, realTargetPath)) {
+          return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+          });
+        }
+      }
       return { relativePath: requestedPath, realTargetPath };
     }
 

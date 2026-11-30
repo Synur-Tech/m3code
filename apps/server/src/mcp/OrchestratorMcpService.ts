@@ -2378,10 +2378,13 @@ const make = Effect.gen(function* () {
         .slice(0, 80)
         .replace(/[\uD800-\uDBFF]$/, "");
       const title = input.title ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
+      const currentSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
-        enabled: input.enabled ?? true,
+        enabled: currentSettings.allowAgentAutoEnableScheduledTasks
+          ? (input.enabled ?? true)
+          : false,
         schedule: input.schedule,
         projectId,
         threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,

@@ -1978,6 +1978,107 @@ export function ThreadsSettingsPanel() {
 
       <ProjectDefaultsSettings category="general" />
 
+      {!isProjectScope && hasServerTargets ? (
+        <SettingsSection id="security-and-isolation" title={gt("Security & isolation")}>
+          <SettingsRow
+            serverScoped
+            settingKeys={["allowAgentAutoEnableScheduledTasks"]}
+            {...setting("allow-agent-auto-enable-scheduled-tasks")}
+            description={gt(
+              "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+            )}
+            resetAction={
+              settings.allowAgentAutoEnableScheduledTasks !==
+              DEFAULT_UNIFIED_SETTINGS.allowAgentAutoEnableScheduledTasks ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset agent scheduled task auto-enable to default")}
+                  onClick={() =>
+                    updateSettings({
+                      allowAgentAutoEnableScheduledTasks:
+                        DEFAULT_UNIFIED_SETTINGS.allowAgentAutoEnableScheduledTasks,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["allowAgentAutoEnableScheduledTasks"]}
+                checked={settings.allowAgentAutoEnableScheduledTasks}
+                onCheckedChange={(checked) =>
+                  updateSettings({ allowAgentAutoEnableScheduledTasks: Boolean(checked) })
+                }
+                aria-label={gt("Auto-enable agent-scheduled tasks")}
+              />
+            }
+          />
+          <SettingsRow
+            serverScoped
+            settingKeys={["allowOutOfWorkspaceFileReads"]}
+            {...setting("allow-out-of-workspace-file-reads")}
+            description={gt(
+              "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+            )}
+            resetAction={
+              settings.allowOutOfWorkspaceFileReads !==
+              DEFAULT_UNIFIED_SETTINGS.allowOutOfWorkspaceFileReads ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset out-of-workspace file reads to default")}
+                  onClick={() =>
+                    updateSettings({
+                      allowOutOfWorkspaceFileReads:
+                        DEFAULT_UNIFIED_SETTINGS.allowOutOfWorkspaceFileReads,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["allowOutOfWorkspaceFileReads"]}
+                checked={settings.allowOutOfWorkspaceFileReads}
+                onCheckedChange={(checked) =>
+                  updateSettings({ allowOutOfWorkspaceFileReads: Boolean(checked) })
+                }
+                aria-label={gt("Allow reading files outside workspaces")}
+              />
+            }
+          />
+          <SettingsRow
+            serverScoped
+            settingKeys={["sanitizeProviderEnvironment"]}
+            {...setting("sanitize-provider-environment")}
+            description={gt(
+              "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
+            )}
+            resetAction={
+              settings.sanitizeProviderEnvironment !==
+              DEFAULT_UNIFIED_SETTINGS.sanitizeProviderEnvironment ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset provider environment sanitization to default")}
+                  onClick={() =>
+                    updateSettings({
+                      sanitizeProviderEnvironment:
+                        DEFAULT_UNIFIED_SETTINGS.sanitizeProviderEnvironment,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["sanitizeProviderEnvironment"]}
+                checked={settings.sanitizeProviderEnvironment}
+                onCheckedChange={(checked) =>
+                  updateSettings({ sanitizeProviderEnvironment: Boolean(checked) })
+                }
+                aria-label={gt("Sanitize provider environment")}
+              />
+            }
+          />
+        </SettingsSection>
+      ) : null}
+
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt("Snooze")}>
           <SnoozePresetsRow />

@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -315,39 +316,55 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
 
-    it.effect("reads host files outside the workspace root by absolute path", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const outsideDir = yield* makeTempDir;
-        yield* writeTextFile(outsideDir, "cleanup-report.md", "# Report\n");
-        const absolutePath = path.join(outsideDir, "cleanup-report.md");
+    it.effect(
+      "rejects host files outside the workspace root by default and reads them when opted in",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const outsideDir = yield* makeTempDir;
+          yield* writeTextFile(outsideDir, "cleanup-report.md", "# Report\n");
+          const absolutePath = path.join(outsideDir, "cleanup-report.md");
 
-        const result = yield* workspaceFileSystem.readFile({
-          cwd,
-          relativePath: absolutePath,
-        });
+          const rejected = yield* workspaceFileSystem
+            .readFile({ cwd, relativePath: absolutePath })
+            .pipe(Effect.flip);
+          expect(rejected._tag).toBe("WorkspacePathOutsideRootError");
 
-        expect(result).toEqual({
-          relativePath: absolutePath,
-          contents: "# Report\n",
-          byteLength: 9,
-          truncated: false,
-        });
+          const optedIn = yield* WorkspaceFileSystem.make.pipe(
+            Effect.provide(
+              ServerSettings.ServerSettingsService.layerTest({
+                allowOutOfWorkspaceFileReads: true,
+              }),
+            ),
+            Effect.provide(layerKnownWorkspacesTest),
+          );
 
-        for (const relativePath of whitespaceFilePaths) {
-          yield* writeTextFile(outsideDir, relativePath, "whitespace file");
-          const requestedPath = path.join(outsideDir, relativePath);
-          const read = yield* workspaceFileSystem.readFile({ cwd, relativePath: requestedPath });
-          expect(read.contents).toBe("whitespace file");
-          expect(read.relativePath).toBe(requestedPath);
-        }
-      }),
+          const result = yield* optedIn.readFile({
+            cwd,
+            relativePath: absolutePath,
+          });
+
+          expect(result).toEqual({
+            relativePath: absolutePath,
+            contents: "# Report\n",
+            byteLength: 9,
+            truncated: false,
+          });
+
+          for (const relativePath of whitespaceFilePaths) {
+            yield* writeTextFile(outsideDir, relativePath, "whitespace file");
+            const requestedPath = path.join(outsideDir, relativePath);
+            const read = yield* optedIn.readFile({ cwd, relativePath: requestedPath });
+            expect(read.contents).toBe("whitespace file");
+            expect(read.relativePath).toBe(requestedPath);
+          }
+        }),
     );
 
     it.effect.each(["~/.claude/CLAUDE.md", "~\\.claude/CLAUDE.md"])(
-      "reads %s from the server home outside the workspace",
+      "rejects %s outside the workspace by default and reads it when opted in",
       (relativePath) =>
         Effect.gen(function* () {
           const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -356,7 +373,21 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           yield* writeTextFile(home, ".claude/CLAUDE.md", "# Notes\n");
           yield* writeTextFile(cwd, "~/.claude/CLAUDE.md", "Workspace decoy\n");
 
-          const result = yield* workspaceFileSystem
+          const rejected = yield* workspaceFileSystem
+            .readFile({ cwd, relativePath })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          expect(rejected._tag).toBe("WorkspacePathOutsideRootError");
+
+          const optedIn = yield* WorkspaceFileSystem.make.pipe(
+            Effect.provide(
+              ServerSettings.ServerSettingsService.layerTest({
+                allowOutOfWorkspaceFileReads: true,
+              }),
+            ),
+            Effect.provide(layerKnownWorkspacesTest),
+          );
+
+          const result = yield* optedIn
             .readFile({ cwd, relativePath })
             .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
 
@@ -403,8 +434,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
           const path = yield* Path.Path;
           const cwd = yield* makeTempDir;
-          const outsideDir = yield* makeTempDir;
-          const fifoPath = path.join(outsideDir, "pipe");
+          const fifoPath = path.join(cwd, "pipe");
           yield* Effect.promise(
             () =>
               new Promise<void>((resolve, reject) =>
@@ -430,8 +460,9 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       () =>
         Effect.gen(function* () {
           const { mountRoot, service, underWsl } = yield* makeWslHost;
-          const cwd = yield* makeTempDir;
+          const path = yield* Path.Path;
           yield* writeTextFile(mountRoot, "c/Users/me/Documents/notes.md", "# Notes\n");
+          const cwd = path.join(mountRoot, "c/Users/me/Documents");
 
           for (const relativePath of [
             "C:\\Users\\me\\Documents\\notes.md",
@@ -452,7 +483,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const cwd = yield* makeTempDir;
-          const filePath = path.join(yield* fs.realPath(yield* makeTempDir), "notes.md");
+          const filePath = path.join(yield* fs.realPath(cwd), "notes.md");
           yield* fs.writeFileString(filePath, "# Notes\n");
           const gitBashPath = `/${filePath[0]!.toLowerCase()}${filePath.slice(2).replaceAll("\\", "/")}`;
 

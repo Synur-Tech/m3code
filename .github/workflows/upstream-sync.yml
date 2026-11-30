@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   issues: write
+  pull-requests: write
 
 concurrency:
   group: upstream-sync
@@ -17,13 +18,14 @@ env:
   UPSTREAM_REPO: https://github.com/pingdotgg/t3code.git
   UPSTREAM_BRANCH: main
   TARGET_BRANCH: main
+  SYNC_BRANCH: sync/upstream
 
 jobs:
   sync:
     if: github.repository != 'pingdotgg/t3code'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.TARGET_BRANCH }}
           fetch-depth: 0
@@ -46,6 +48,14 @@ jobs:
             git merge --abort
             echo "result=conflict" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Push sync branch for review
+        if: steps.merge.outputs.result == 'merged'
+        run: git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+
+      - name: Drop checkout credentials before running merged code
+        if: steps.merge.outputs.result == 'merged'
+        uses: ./.github/actions/drop-checkout-credentials
 
       - name: Fork invariants
         if: steps.merge.outputs.result == 'merged'
@@ -74,13 +84,19 @@ jobs:
             && echo "ok=true" >> "$GITHUB_OUTPUT" \
             || { tail -60 "$RUNNER_TEMP/guard.txt" > "$RUNNER_TEMP/tail.txt"; mv "$RUNNER_TEMP/tail.txt" "$RUNNER_TEMP/guard.txt"; echo "ok=false" >> "$GITHUB_OUTPUT"; }
 
-      - name: Push merge
+      - name: Open or update sync PR
         if: steps.verify.outputs.ok == 'true'
-        run: git push origin "HEAD:$TARGET_BRANCH"
-
-      - name: Push merge for inspection
-        if: steps.merge.outputs.result == 'merged' && steps.verify.outputs.ok != 'true'
-        run: git push --force origin HEAD:refs/heads/sync/upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$SYNC_BRANCH" --base "$TARGET_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$existing" ]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" \
+              --base "$TARGET_BRANCH" \
+              --head "$SYNC_BRANCH" \
+              --title "chore: merge upstream/$UPSTREAM_BRANCH" \
+              --body "Automated upstream sync from \`$UPSTREAM_REPO\` (\`$UPSTREAM_BRANCH\`). Fork invariants, typecheck, and fork tests passed. Review before merging to \`$TARGET_BRANCH\`."
+          fi
 
       - name: Report problem
         if: steps.merge.outputs.result == 'conflict' || (steps.merge.outputs.result == 'merged' && steps.verify.outputs.ok != 'true')
@@ -93,7 +109,7 @@ jobs:
             detail="Conflicting files:"$'\n\n```\n'"$(cat "$RUNNER_TEMP/conflicts.txt")"$'\n```'
           else
             title="Upstream sync: checks failed"
-            detail="Merge was clean but checks failed. Nothing was pushed to $TARGET_BRANCH; the merge is on branch sync/upstream:"$'\n\n```\n'"$(cat "$RUNNER_TEMP/guard.txt")"$'\n```'
+            detail="Merge was clean but checks failed. Nothing was pushed to $TARGET_BRANCH; the merge is on branch $SYNC_BRANCH:"$'\n\n```\n'"$(cat "$RUNNER_TEMP/guard.txt")"$'\n```'
           fi
           body="$detail"$'\n\n'"Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"Resolve locally: \`git fetch upstream && git merge upstream/$UPSTREAM_BRANCH\`"
           printf '## %s\n\n%s\n' "$title" "$body" >> "$GITHUB_STEP_SUMMARY"
