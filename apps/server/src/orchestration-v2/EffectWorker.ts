@@ -1,4 +1,4 @@
-import { CommandId, type RunId } from "@t3tools/contracts";
+import { CommandId, type ThreadId, type RunId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -25,6 +25,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
+import type * as Orchestrator from "./Orchestrator.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -147,6 +148,27 @@ export const layerExecutor: Layer.Layer<
             ),
         ),
       );
+    // A queue held by a provider failure gets `queue-hold.retry` effects on the
+    // QUEUE_HOLD_RETRY_DELAYS_MS ladder (enqueued at the hold site in the orchestrator). Each
+    // retry clears the holds the way a user's Resume does and starts the queue again; the
+    // next failure re-holds and, past the ladder, waits for a person.
+    const retryHeldQueueStart = (effect: { readonly id: string; readonly threadId: ThreadId }) =>
+      projectionStore.getHeldQueuedRuns(effect.threadId).pipe(
+        Effect.flatMap((held) =>
+          held.length > 0
+            ? threads.dispatch({
+                type: "queue.resume" as const,
+                commandId: CommandId.make(`command:resume:${effect.id}`),
+                threadId: effect.threadId,
+              })
+            : // The hold released while this retry waited: a user's Resume or a newer run got
+              // there first, so there is nothing left to resume and the retry is a no-op.
+              Effect.succeed<Orchestrator.OrchestratorV2DispatchResult>({
+                sequence: 0,
+                storedEvents: [],
+              }),
+        ),
+      );
     return OrchestrationEffectExecutorV2.of({
       execute: Effect.fn("OrchestrationEffectExecutorV2.execute")(function (effect, options) {
         const willRetry = options?.willRetry ?? false;
@@ -159,6 +181,7 @@ export const layerExecutor: Layer.Layer<
               ...(effect.request.processLossCount === undefined
                 ? {}
                 : { processLossCount: effect.request.processLossCount }),
+              ...(effect.request.cause === undefined ? {} : { cause: effect.request.cause }),
             }).pipe(
               Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
               Effect.provideService(ServerSettings.ServerSettingsService, settings),
@@ -230,6 +253,17 @@ export const layerExecutor: Layer.Layer<
               );
           case "provider-turn.start":
             return startRun(effect, effect.request.runId, willRetry).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          case "queue-hold.retry":
+            return retryHeldQueueStart(effect).pipe(
               Effect.mapError(
                 (cause) =>
                   new OrchestrationEffectExecutionError({
@@ -382,8 +416,7 @@ export const layerExecutor: Layer.Layer<
                         threadId: effect.threadId,
                         messageId: message.id,
                         ...(error.steerDeclined ? { steerFollowUpOfRunId: run.id } : {}),
-                        ...(error.steerDeclined &&
-                        effect.request.steerFollowUpAfterRunOrdinal !== undefined
+                        ...(effect.request.steerFollowUpAfterRunOrdinal !== undefined
                           ? {
                               steerFollowUpAfterRunOrdinal:
                                 effect.request.steerFollowUpAfterRunOrdinal,
@@ -542,6 +575,7 @@ export const layerExecutor: Layer.Layer<
                 providerThreadId: effect.request.providerThreadId,
                 checkpointId: effect.request.checkpointId,
                 scopeId: effect.request.scopeId,
+                requestId: effect.commandId,
                 ...(effect.request.restoreFiles === undefined
                   ? {}
                   : { restoreFiles: effect.request.restoreFiles }),

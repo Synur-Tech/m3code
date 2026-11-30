@@ -11,6 +11,7 @@ import type {
   ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import type { ComposerTriggerKind } from "@t3tools/shared/composerTrigger";
+import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { msg, useMessages } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
@@ -227,7 +228,7 @@ const CommandRow = memo(function CommandRow(props: {
         {props.isSlashSkill && props.item.type === "skill" ? (
           <>
             <Text className="text-foreground-muted">skill:</Text>
-            {props.item.skill.name}
+            {formatProviderSkillDisplayName(props.item.skill)}
           </>
         ) : (
           props.item.label
@@ -252,9 +253,7 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
     <PopoverSurface>
       {label ? (
         <View className="px-3.5 pt-2.5 pb-1">
-          <Text className="text-3xs font-t3-bold tracking-[0.8px] uppercase text-foreground-muted">
-            {label}
-          </Text>
+          <Text className="tm-eyebrow text-3xs text-foreground-muted">{label}</Text>
         </View>
       ) : null}
       {props.items.length > 0 ? (

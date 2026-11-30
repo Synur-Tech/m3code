@@ -76,18 +76,13 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
         readonly count: number;
       }>`SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table'`;
       if (tables[0]?.count === 0) yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+      // One PRAGMA per call: a prepared statement runs only the first of several.
       yield* sql`PRAGMA journal_mode = WAL;`;
-      // FULL fsyncs every event commit; NORMAL syncs only at WAL checkpoints.
-      // App crashes lose nothing; OS crashes or power loss can roll back post-checkpoint commits without corruption.
+      // NORMAL syncs only at WAL checkpoints; F_FULLFSYNC flushes macOS drive caches there.
       yield* sql`PRAGMA synchronous = NORMAL;`;
-      // macOS fsync misses drive caches; F_FULLFSYNC flushes them at checkpoints and is ignored elsewhere.
       yield* sql`PRAGMA checkpoint_fullfsync = ON;`;
-      // Keep statement journals and sort spills off the disk.
-      // Large statements and open savepoints can increase peak memory use.
       yield* sql`PRAGMA temp_store = MEMORY;`;
-      // Give SQLite a 64 MiB page cache and 256 MiB memory-mapped I/O window
-      // (SQLite defaults to ~2 MiB cache and 0 mmap) to eliminate repeated pread syscalls
-      // on Apple Silicon unified memory during thread switches and search.
+      // 64 MiB page cache and a 256 MiB mmap window save repeated reads.
       yield* sql`PRAGMA cache_size = -64000;`;
       yield* sql`PRAGMA mmap_size = 268435456;`;
       // PASSIVE checkpoints retain peak WAL size until the last connection closes.

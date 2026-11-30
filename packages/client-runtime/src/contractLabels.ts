@@ -130,7 +130,8 @@ export type ManagedCapability =
   | "connect"
   | "webhookTasks"
   | "browserCookieImport"
-  | "previewTunnel";
+  | "previewTunnel"
+  | "worktreeLayoutCommands";
 
 function managedCapabilityDeniedMessage(
   organization: string,
@@ -145,7 +146,7 @@ function managedCapabilityDeniedMessage(
         }),
       );
     case "connect":
-      return resolve(msg("{organization}'s policy does not allow T3 Connect.", { organization }));
+      return resolve(msg("{organization}'s policy does not allow M3 Connect.", { organization }));
     case "webhookTasks":
       return resolve(
         msg("{organization}'s policy does not allow webhook tasks.", { organization }),
@@ -162,6 +163,12 @@ function managedCapabilityDeniedMessage(
           "{organization}'s policy does not allow opening this machine's local servers on other devices.",
           { organization },
         ),
+      );
+    case "worktreeLayoutCommands":
+      return resolve(
+        msg("{organization}'s policy does not allow project worktree layout commands.", {
+          organization,
+        }),
       );
   }
 }
@@ -265,14 +272,14 @@ const INSTALL_HINTS = [
     login: "`origin auth login`",
   }),
   msg(
-    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {tea} 0.16 or later from {teaUrl} and run {teaLogin} for each Forgejo or Gitea server.",
+    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {gt} from {gtUrl} and run {gtLogin} for each Forgejo or Gitea server.",
     {
       fj: "`fj`",
       fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli",
       fjLogin: "`fj --host <server-url> auth add-token`",
-      tea: "`tea`",
-      teaUrl: "https://gitea.com/gitea/tea",
-      teaLogin: "`tea login add`",
+      gt: "`gt`",
+      gtUrl: "https://gitea.com/gitea/cli",
+      gtLogin: "`gt auth login`",
     },
   ),
   msg(
@@ -281,6 +288,14 @@ const INSTALL_HINTS = [
       install: "`bun install -g @gitcafe/cli`",
       login: "`cafe auth login --host https://git.cafe/api`",
       variable: "CAFE_TOKEN",
+    },
+  ),
+  msg(
+    "Install the TanStack Source CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
+    {
+      install: "`curl -fsSL https://source.tanstack.com/install | sh`",
+      login: "`src auth login --web --hostname source.tanstack.com`",
+      variable: "SRC_TOKEN",
     },
   ),
 ];

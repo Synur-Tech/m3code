@@ -1,8 +1,6 @@
 name: Upstream sync
 
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -27,6 +25,7 @@ jobs:
     outputs:
       result: ${{ steps.merge.outputs.result }}
       sha: ${{ steps.merge.outputs.sha }}
+      pre: ${{ steps.merge.outputs.pre }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -41,6 +40,7 @@ jobs:
           git config rerere.enabled true
           git remote add upstream "$UPSTREAM_REPO"
           git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          echo "pre=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" HEAD; then
             echo "result=uptodate" >> "$GITHUB_OUTPUT"
             exit 0
@@ -103,14 +103,16 @@ jobs:
           fi
 
       - name: Fork invariants
-        run: scripts/check-fork-invariants.sh
+        run: |
+          scripts/check-fork-invariants.sh
+          scripts/check-fork-protected.sh "${{ needs.merge.outputs.pre }}"
 
       - name: Set up dependencies
         uses: ./.github/actions/setup-ci-deps
 
       - name: Typecheck and test fork code
         run: |
-          vp run typecheck
+          scripts/typecheck-all.sh
           (cd packages/provider-omp && vp run test)
           (cd packages/provider-noname && vp run test)
           (cd apps/server && vp test run src/inference)

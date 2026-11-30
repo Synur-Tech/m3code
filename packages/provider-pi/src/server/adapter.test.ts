@@ -1,10 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
+// @effect-diagnostics-next-line nodeBuiltinImport:off - fixture paths must match the fork's own `path.join`.
+import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CheckpointId,
   ChatAttachmentId,
   EnvironmentId,
   NodeId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -529,6 +532,8 @@ const makeAdapter = Effect.fnUntraced(function* (
   launchArgs = "",
   forkFake?: FakePi,
   continuationRequests?: PiAdapterV2Options["continuationRequests"],
+  driverKind?: ProviderDriverKind,
+  subagentToolName?: string,
 ) {
   const spawner =
     forkFake === undefined
@@ -570,6 +575,8 @@ const makeAdapter = Effect.fnUntraced(function* (
       customModels: [],
     },
     environment: {},
+    ...(driverKind === undefined ? {} : { driverKind }),
+    ...(subagentToolName === undefined ? {} : { subagentToolName }),
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 });
 
@@ -581,8 +588,16 @@ const openRuntime = Effect.fnUntraced(function* (
   forkFake?: FakePi,
   continuationRequests?: PiAdapterV2Options["continuationRequests"],
   initialNativeThreadId?: string,
+  flavorOverride?: { readonly driverKind: ProviderDriverKind; readonly subagentToolName?: string },
 ) {
-  const adapter = yield* makeAdapter(fake, "", forkFake, continuationRequests);
+  const adapter = yield* makeAdapter(
+    fake,
+    "",
+    forkFake,
+    continuationRequests,
+    flavorOverride?.driverKind,
+    flavorOverride?.subagentToolName,
+  );
   const runtime = yield* adapter.openSession({
     threadId,
     providerSessionId,
@@ -2090,6 +2105,42 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("ends the session as stopped when Pi exits while no turn is running", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const adapter = yield* makeAdapter(fake, "");
+      const runtime = yield* adapter.openSession({
+        threadId: THREAD_ID,
+        providerSessionId: SESSION_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const statuses: Array<{ status: string; lastError: string | null | undefined }> = [];
+      const drained = yield* runtime.events.pipe(
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            if (event.type === "provider_session.updated")
+              statuses.push({
+                status: event.providerSession.status,
+                lastError: event.providerSession.lastError,
+              });
+          }),
+        ),
+        Effect.exit,
+        Effect.forkScoped,
+      );
+      yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* fake.closeStdout;
+      const exit = yield* Fiber.join(drained);
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.deepEqual(statuses.at(-1), { status: "stopped", lastError: null });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("counts a running Pi for port discovery until its session closes", () =>
     Effect.gen(function* () {
       const host = yield* ProviderHost.ProviderHost;
@@ -2553,6 +2604,31 @@ describe("PiAdapterV2", () => {
         yield* startTurn(runtime, providerThread, "default").pipe(Effect.flip);
         assert.isFalse(fake.allRequests().some((request) => request.type === "prompt"));
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("reports resuming while Pi switches to the thread's session", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      fake.queueState({ sessionFile: "/fake/other-session.jsonl" });
+      yield* runtime.resumeThread({ providerThread });
+      yield* fake.takeRequest("switch_session");
+      const phases: Array<string | null> = [];
+      for (let index = 0; index < 2; index += 1) {
+        const event = yield* takeEvent(
+          (candidate) => candidate.type === "provider_session.updated",
+        );
+        if (event.type === "provider_session.updated") {
+          phases.push(event.providerSession.startupPhase ?? null);
+        }
+      }
+      assert.deepEqual(phases, ["resume", null]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("retires an interrupted switch before accepting further requests", () =>
@@ -3151,9 +3227,11 @@ describe("PiAdapterV2", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const dir = yield* fs.makeTempDirectoryScoped();
-      const oldFile = `${dir}/original.jsonl`;
-      const unrelatedFile = `${dir}/unrelated.jsonl`;
-      const currentFile = `${dir}/current.jsonl`;
+      // The fork scans the session directory with `path.join`, which normalizes the
+      // separator on Windows too: build these the same way so both sides match.
+      const oldFile = NodePath.join(dir, "original.jsonl");
+      const unrelatedFile = NodePath.join(dir, "unrelated.jsonl");
+      const currentFile = NodePath.join(dir, "current.jsonl");
       const header = { type: "session", version: 3 };
       const writeSession = (file: string, entries: ReadonlyArray<unknown>) =>
         fs.writeFileString(
@@ -3772,6 +3850,1086 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  const OMP_FLAVOR_OVERRIDE = {
+    driverKind: ProviderDriverKind.make("omp"),
+    subagentToolName: "task",
+  };
+
+  it.effect("projects OMP task tool progress and results as subagent cards", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      // Frames as omp 19.2.0 sends them for a blocking `task` call (async disabled).
+      yield* fake.emit({
+        type: "tool_execution_update",
+        toolCallId: "call_omp_fg",
+        toolName: "task",
+        partialResult: {
+          content: [{ type: "text", text: "Running agent WriteGamma..." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 89,
+            progress: [
+              {
+                index: 0,
+                id: "WriteGamma",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "running",
+                task: "Complete assignment thoroughly:\n\n# Target\nCreate gamma.txt",
+                assignment: "# Target\nCreate gamma.txt",
+              },
+            ],
+          },
+        },
+      });
+      const running = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(
+        running.type === "subagent.updated" &&
+          running.subagent.title === "sonic" &&
+          running.subagent.prompt === "# Target\nCreate gamma.txt" &&
+          running.subagent.childThreadId === null,
+      );
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_fg",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "<task-result>...</task-result>" }],
+          details: {
+            projectAgentsDir: null,
+            results: [
+              {
+                index: 0,
+                id: "WriteGamma",
+                agent: "sonic",
+                agentSource: "bundled",
+                description: "Create gamma.txt with GAMMA content",
+                task: "Complete assignment thoroughly:\n\n# Target\nCreate gamma.txt",
+                assignment: "# Target\nCreate gamma.txt",
+                exitCode: 0,
+                output: "Created gamma.txt.",
+              },
+            ],
+            totalDurationMs: 2700,
+          },
+        },
+      });
+      const doneCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      const runningId = running.type === "subagent.updated" ? running.subagent.id : null;
+      assert.isTrue(
+        doneCard.type === "subagent.updated" &&
+          doneCard.subagent.title === "sonic" &&
+          doneCard.subagent.result === "Created gamma.txt." &&
+          runningId !== null &&
+          doneCard.subagent.id === runningId,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("projects each OMP parallel task result as its own completed subagent", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_par",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "two task results" }],
+          details: {
+            projectAgentsDir: null,
+            results: [
+              {
+                index: 0,
+                id: "AlphaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                description: "Write alpha",
+                task: "Complete assignment thoroughly:\n\n# Target\nalpha.txt",
+                assignment: "# Target\nalpha.txt",
+                exitCode: 0,
+                output: "ALPHA written",
+              },
+              {
+                index: 1,
+                id: "BetaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                description: "Write beta",
+                task: "Complete assignment thoroughly:\n\n# Target\nbeta.txt",
+                assignment: "# Target\nbeta.txt",
+                exitCode: 0,
+                output: "BETA written",
+              },
+            ],
+            totalDurationMs: 7100,
+          },
+        },
+      });
+      const results: Array<string> = [];
+      while (results.length < 2) {
+        const event = yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+        );
+        if (event.type === "subagent.updated") results.push(event.subagent.result ?? "");
+      }
+      assert.deepEqual(results.sort(), ["ALPHA written", "BETA written"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("tracks OMP background task runs until wait delivers their results", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      // Spawn end frame as omp 19.2.0 sends it over RPC: background job, no results yet.
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_bg",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "pending",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      const pendingSignal = yield* takeEvent((event) => event.type === "background_work.updated");
+      assert.isTrue(pendingSignal.type === "background_work.updated" && pendingSignal.pending);
+      yield* fake.emit({ type: "turn_end", message: { role: "assistant", content: [] } });
+      // The coordinator settles the job later via the wait tool; omp delivers the
+      // subagent's result as a task-result block inside the wait result's text.
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '## Completed (1)\n\n### GammaWriter [task] — completed\n```\n<task-result id="GammaWriter" agent="sonic" status="completed" duration="2.7s">\n\n<output>\nCreated gamma.txt with GAMMA.\n</output>\n</task-result>\n```',
+            },
+          ],
+          details: {},
+        },
+      });
+      const doneCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(
+        doneCard.type === "subagent.updated" &&
+          doneCard.subagent.title === "sonic" &&
+          doneCard.subagent.result === "Created gamma.txt with GAMMA.",
+      );
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("ends OMP progress cards as failed when an errored task leaves no results", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const progressDetails = {
+        projectAgentsDir: null,
+        results: [],
+        totalDurationMs: 89,
+        progress: [
+          {
+            index: 0,
+            id: "WriteGamma",
+            agent: "sonic",
+            agentSource: "bundled",
+            status: "running",
+            task: "Complete assignment thoroughly",
+            assignment: "# Target\nCreate gamma.txt",
+          },
+        ],
+      };
+      yield* fake.emit({
+        type: "tool_execution_update",
+        toolCallId: "call_omp_abort",
+        toolName: "task",
+        partialResult: {
+          content: [{ type: "text", text: "Running agent WriteGamma..." }],
+          details: progressDetails,
+        },
+      });
+      yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_abort",
+        toolName: "task",
+        isError: true,
+        result: {
+          content: [{ type: "text", text: "task failed" }],
+          details: progressDetails,
+        },
+      });
+      const endedCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "failed",
+      );
+      assert.isTrue(endedCard.type === "subagent.updated" && endedCard.subagent.title === "sonic");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("settles an OMP background run that spawned without progress ids", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_solo",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `SoloJob` (job `SoloJob`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "pending",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "SoloJob", type: "task" },
+          },
+        },
+      });
+      yield* takeEvent((event) => event.type === "background_work.updated");
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '<task-result id="SoloJob" agent="sonic" status="completed" duration="2.7s">\n\n<output>\nDone.\n</output>\n</task-result>',
+            },
+          ],
+          details: {},
+        },
+      });
+      const doneCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(doneCard.type === "subagent.updated" && doneCard.subagent.result === "Done.");
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("settles OMP runs reported with non-terminal task-result statuses", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_cancel",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "pending",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      yield* takeEvent((event) => event.type === "background_work.updated");
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '<task-result id="GammaWriter" agent="sonic" status="cancelled" duration="1.0s"></task-result>',
+            },
+          ],
+          details: {},
+        },
+      });
+      const interruptedCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      assert.isTrue(interruptedCard.type === "subagent.updated");
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("marks OMP runs reported as failed (exit N) failed", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_fail",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter`." }],
+          details: {
+            results: [],
+            progress: [{ index: 0, id: "GammaWriter", agent: "sonic", status: "pending" }],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      yield* takeEvent((event) => event.type === "background_work.updated");
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '<task-result id="GammaWriter" agent="sonic" status="failed (exit 1)" duration="1.0s">\n<output>\nboom\n</output>\n</task-result>',
+            },
+          ],
+          details: {},
+        },
+      });
+      const settledCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status !== "running",
+      );
+      assert.isTrue(
+        settledCard.type === "subagent.updated" && settledCard.subagent.status === "failed",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("releases a mixed OMP task call once its background spawn reports", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      // The blocking spawn settled inline in `results`; only the background one will report.
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_mixed",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Inline done; 1 background agent spawned." }],
+          details: {
+            results: [
+              {
+                id: "Inline",
+                agent: "sonic",
+                assignment: "Inline work",
+                exitCode: 0,
+                output: "ok",
+              },
+            ],
+            progress: [
+              { index: 0, id: "Inline", agent: "sonic", status: "completed" },
+              { index: 1, id: "Background", agent: "sonic", status: "running" },
+            ],
+            async: { state: "running", jobId: "Background", type: "task" },
+          },
+        },
+      });
+      yield* takeEvent((event) => event.type === "background_work.updated" && event.pending);
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '<task-result id="Background" agent="sonic" status="completed" duration="1.0s">\n<output>\ndone\n</output>\n</task-result>',
+            },
+          ],
+          details: {},
+        },
+      });
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("parses OMP task-result blocks regardless of attribute order", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_order",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "pending",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      yield* takeEvent((event) => event.type === "background_work.updated");
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '<task-result status="completed" duration="2.0s" agent="sonic" id="GammaWriter">\n\n<output>\nOK.\n</output>\n</task-result>',
+            },
+          ],
+          details: {},
+        },
+      });
+      const doneCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(doneCard.type === "subagent.updated" && doneCard.subagent.result === "OK.");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("settles an OMP background run from its async-result delivery", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_never",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "pending",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      const spawnedCard = yield* takeEvent((event) => event.type === "subagent.updated");
+      const pendingSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && event.pending,
+      );
+      assert.isTrue(pendingSignal.type === "background_work.updated");
+      // omp ends a stretch of agent activity with `agent_end` + `session_settled`
+      // while a background job can still finish: the run must survive it.
+      yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+      yield* fake.emit({ type: "session_settled" });
+      // omp then delivers the finished job as an async-result custom message
+      // carrying the same <task-result> envelope a `wait` result returns.
+      yield* fake.emit({
+        type: "message_end",
+        message: {
+          role: "custom",
+          customType: "async-result",
+          content:
+            '<system-notice>\nBackground job GammaWriter has completed.\nResume your work using the result below.\n\n<task-result id="GammaWriter" agent="sonic" status="completed" duration="2.7s">\n\n<output>\nCreated gamma.txt with GAMMA.\n</output>\n</task-result>\n</system-notice>',
+        },
+      });
+      const settledCard = yield* takeEvent(
+        (event) =>
+          event.type === "subagent.updated" &&
+          (event.subagent.status === "completed" || event.subagent.status === "interrupted"),
+      );
+      const spawnedId = spawnedCard.type === "subagent.updated" ? spawnedCard.subagent.id : null;
+      assert.isTrue(
+        settledCard.type === "subagent.updated" &&
+          settledCard.subagent.status === "completed" &&
+          settledCard.subagent.result === "Created gamma.txt with GAMMA." &&
+          spawnedId !== null &&
+          settledCard.subagent.id === spawnedId,
+      );
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("interrupts OMP runs still tracked when a stopped turn settles", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      const started = yield* takeEvent((event) => event.type === "provider_turn.updated");
+      if (started.type !== "provider_turn.updated") return yield* Effect.die("Missing turn");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_update",
+        toolCallId: "call_omp_never",
+        toolName: "task",
+        partialResult: {
+          content: [{ type: "text", text: "Running agent GammaWriter..." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 89,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "running",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+          },
+        },
+      });
+      const runningCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(runningCard.type === "subagent.updated");
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_never",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "running",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      const pendingSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && event.pending,
+      );
+      assert.isTrue(pendingSignal.type === "background_work.updated");
+      // Stop abandons the runs the stopped turn left behind: their cards cannot keep
+      // running, and omp settles the stopped stretch with `agent_end` + `session_settled`.
+      yield* runtime.interruptTurn({ providerThread, providerTurnId: started.providerTurn.id });
+      yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+      yield* fake.emit({ type: "session_settled" });
+      const interruptedCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      const runningId = runningCard.type === "subagent.updated" ? runningCard.subagent.id : null;
+      assert.isTrue(
+        interruptedCard.type === "subagent.updated" &&
+          runningId !== null &&
+          interruptedCard.subagent.id === runningId,
+      );
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("settles an OMP background run from a wait in a later turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_later",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "running",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      const runningCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      yield* takeEvent((event) => event.type === "background_work.updated" && event.pending);
+      yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+      yield* fake.emit({ type: "session_settled" });
+      const firstTurn = yield* takeEvent((event) => event.type === "turn.terminal");
+      assert.isTrue(firstTurn.type === "turn.terminal");
+      // The next turn waits for the job the first turn spawned; the run it needs to
+      // settle has to have survived omp's per-turn `session_settled`.
+      yield* startTurn(
+        runtime,
+        providerThread,
+        "default",
+        [],
+        "Wait for the subagent",
+        undefined,
+        2,
+      );
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_wait_later",
+        toolName: "wait",
+        isError: false,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: '## Completed (1)\n\n### GammaWriter [task] — completed\n```\n<task-result id="GammaWriter" agent="sonic" status="completed" duration="2.7s">\n\n<output>\nWrote GAMMA.\n</output>\n</task-result>\n```',
+            },
+          ],
+          details: {},
+        },
+      });
+      const settledCard = yield* takeEvent(
+        (event) =>
+          event.type === "subagent.updated" &&
+          (event.subagent.status === "completed" || event.subagent.status === "interrupted"),
+      );
+      const runningId = runningCard.type === "subagent.updated" ? runningCard.subagent.id : null;
+      assert.isTrue(
+        settledCard.type === "subagent.updated" &&
+          settledCard.subagent.status === "completed" &&
+          settledCard.subagent.result === "Wrote GAMMA." &&
+          runningId !== null &&
+          settledCard.subagent.id === runningId,
+      );
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("settles the OMP turn when omp's session settles", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+      yield* fake.emit({ type: "session_settled" });
+      const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+      assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "completed");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("interrupts OMP runs when the stopped session closes", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(
+        fake,
+        "default",
+        THREAD_ID,
+        SESSION_ID,
+        undefined,
+        undefined,
+        undefined,
+        OMP_FLAVOR_OVERRIDE,
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      const started = yield* takeEvent((event) => event.type === "provider_turn.updated");
+      if (started.type !== "provider_turn.updated") return yield* Effect.die("Missing turn");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_update",
+        toolCallId: "call_omp_closed",
+        toolName: "task",
+        partialResult: {
+          content: [{ type: "text", text: "Running agent GammaWriter..." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 89,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "running",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+          },
+        },
+      });
+      yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_omp_closed",
+        toolName: "task",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Spawned agent `GammaWriter` (job `GammaWriter`)." }],
+          details: {
+            projectAgentsDir: null,
+            results: [],
+            totalDurationMs: 2,
+            progress: [
+              {
+                index: 0,
+                id: "GammaWriter",
+                agent: "sonic",
+                agentSource: "bundled",
+                status: "running",
+                task: "Complete assignment thoroughly",
+                assignment: "# Target\nWrite GAMMA",
+              },
+            ],
+            async: { state: "running", jobId: "GammaWriter", type: "task" },
+          },
+        },
+      });
+      yield* takeEvent((event) => event.type === "background_work.updated" && event.pending);
+      // Stop on a paused/compaction turn terminates the session instead of aborting it;
+      // the tracked run goes with the process and must not stay pending.
+      yield* runtime.interruptTurn({
+        providerThread,
+        providerTurnId: started.providerTurn.id,
+        requestRuntimeRestart: true,
+      });
+      const interruptedCard = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      assert.isTrue(interruptedCard.type === "subagent.updated");
+      const settledSignal = yield* takeEvent(
+        (event) => event.type === "background_work.updated" && !event.pending,
+      );
+      assert.isTrue(settledSignal.type === "background_work.updated");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("shows the members of an async pi-subagents workflow as running subagents", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -3876,11 +5034,31 @@ describe("PiAdapterV2", () => {
         statuses: ["running", "running"],
         pending: [true],
       });
+      // The run dies with the Pi process, so an idle release must wait for it.
+      const otherThread = { ...providerThread, id: ProviderThreadId.make("other-provider-thread") };
+      assert.isTrue(yield* runtime.hasPendingBackgroundWork!);
+      assert.isTrue(
+        yield* runtime.hasPendingBackgroundWorkForThread!(providerThread, {
+          includeSubagents: true,
+        }),
+      );
+      assert.isFalse(
+        yield* runtime.hasPendingBackgroundWorkForThread!(otherThread, { includeSubagents: true }),
+      );
+      assert.isFalse(yield* runtime.hasPendingBackgroundWorkForThread!(providerThread));
+      // pi-subagents can mark the run settled one snapshot before the member that ran last.
+      yield* emitSnapshot("failed", "running", "failed");
       yield* emitSnapshot("failed", "complete", "failed");
       assert.deepEqual(yield* collect("marker-2"), {
         statuses: ["completed", "failed"],
         pending: [false],
       });
+      assert.isFalse(yield* runtime.hasPendingBackgroundWork!);
+      assert.isFalse(
+        yield* runtime.hasPendingBackgroundWorkForThread!(providerThread, {
+          includeSubagents: true,
+        }),
+      );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -4165,6 +5343,62 @@ describe("PiAdapterV2", () => {
       assert.equal(
         turn.type === "provider_turn.updated" ? turn.providerTurn.model : null,
         "anthropic/model-b",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("reports cached input as a share of input in live and completed token usage", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      fake.queueState({
+        sessionFile: FAKE_SESSION_FILE,
+        model: { provider: "anthropic", id: "large", contextWindow: 1_000_000 },
+      });
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      // Pi's message usage counts uncached input, cache reads and cache writes separately.
+      const usage = { input: 6, cacheRead: 40_101, cacheWrite: 10_561, output: 123 };
+      // Session stats total every message in the session, not this turn.
+      fake.queueStats({
+        tokens: {
+          input: 1_206,
+          cacheRead: 90_202,
+          cacheWrite: 60_622,
+          output: 250,
+          total: 152_280,
+        },
+        contextUsage: { tokens: 50_791, contextWindow: 1_000_000 },
+      });
+      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+      yield* fake.emit({
+        type: "message_update",
+        usage: { ...usage, totalTokens: 50_791 },
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "ok" },
+      });
+      const live = yield* takeEvent(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.tokenUsage !== undefined,
+      );
+      assert.deepInclude(
+        live.type === "provider_turn.updated" ? live.providerTurn.tokenUsage : undefined,
+        { inputTokens: 50_668, cachedInputTokens: 40_101 },
+      );
+      yield* fake.emit({ type: "agent_settled" });
+      const completed = yield* takeEvent(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.deepInclude(
+        completed.type === "provider_turn.updated" ? completed.providerTurn.tokenUsage : undefined,
+        { inputTokens: 50_668, cachedInputTokens: 40_101 },
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );

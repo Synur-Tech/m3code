@@ -213,7 +213,7 @@ try {
     readOnly: workerData.readOnly,
     allowExtension: workerData.allowExtension,
   });
-  next.exec("PRAGMA busy_timeout = 5000;");
+  next.exec("PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000; PRAGMA mmap_size = 268435456;");
   // Reads the header, so a file that is not a database fails here rather than on first use.
   const mode = String(next.prepare("PRAGMA journal_mode").get().journal_mode).toLowerCase();
   // Without WAL a reader's shared lock blocks the writer's commits, so refuse.
@@ -286,6 +286,8 @@ parentPort.on("message", (request) => {
       if (pendingBatch) Atomics.wait(received, 0, 0);
       parentPort.postMessage({ id, rows });
     } else {
+      // A discarded result is read as BigInt: see the same line in the in-process client.
+      if (!raw) statement.setReadBigInts(true);
       const result = statement.run(...params);
       parentPort.postMessage({ id, rows: raw ? result : [] });
     }
@@ -712,10 +714,14 @@ const run = (force) => {
 parentPort.on("message", () => run(false));
 `;
 
+let cachedSqliteVersion: string | undefined;
+
 const sqliteVersion = () => {
+  if (cachedSqliteVersion !== undefined) return cachedSqliteVersion;
   const db = new NodeSqlite.DatabaseSync(":memory:");
   try {
-    return String(db.prepare("SELECT sqlite_version() AS version").get()?.version);
+    cachedSqliteVersion = String(db.prepare("SELECT sqlite_version() AS version").get()?.version);
+    return cachedSqliteVersion;
   } finally {
     db.close();
   }
@@ -854,6 +860,10 @@ const make = Effect.fn("makeWithDatabase")(function* (
             if (arrays) statement.setReturnArrays(true);
             result = Exit.succeed(statement.all(...(params as any)));
           } else {
+            // `run` reports the connection's last insert rowid even for BEGIN. One above 2^53
+            // throws on conversion after the statement already took effect, so a discarded
+            // result is read as BigInt.
+            if (mode !== "raw") statement.setReadBigInts(true);
             const value = statement.run(...(params as any));
             result = Exit.succeed(
               mode === "raw" ? (value as unknown as ReadonlyArray<unknown>) : [],

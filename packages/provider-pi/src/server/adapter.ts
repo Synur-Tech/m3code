@@ -209,6 +209,8 @@ export interface PiAdapterV2Options {
   readonly linkedToInferenceServer?: boolean;
   readonly driverKind?: ProviderDriverKind;
   readonly defaultBinary?: string;
+  /** Tool name projecting subagent cards; pi-subagents uses "subagent", OMP uses "task". */
+  readonly subagentToolName?: string;
   readonly continuationRequests?: {
     readonly offer: (
       request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -321,13 +323,6 @@ function piToolOutput(result: unknown, toolName: string): unknown {
   };
 }
 
-function providerRef(
-  nativeId: string,
-  strength: "strong" | "weak" = "strong",
-): OrchestrationV2ProviderRef {
-  return { driver: PI_PROVIDER, nativeId, strength };
-}
-
 const PI_THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 interface PiStreamItemState {
@@ -367,6 +362,11 @@ function compactionTitle(status: PiCompactionStatus): string {
   }
 }
 
+type PiMessageTokenUsage = Pick<
+  OrchestrationV2ProviderTurnTokenUsage,
+  "inputTokens" | "cachedInputTokens" | "outputTokens"
+>;
+
 interface ActivePiTurn {
   readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly providerTurn: OrchestrationV2ProviderTurn;
@@ -385,6 +385,7 @@ interface ActivePiTurn {
   promptMayBeCommandOnly: boolean;
   latestCompactionAfterTokens: number | null;
   lastLiveUsedTokens: number | null;
+  lastMessageUsage: PiMessageTokenUsage | undefined;
   settleProbeGeneration: number;
   /** An extension may start compaction immediately after Pi emits agent_settled. */
   settleWhenIdle: boolean;
@@ -471,6 +472,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
 ) {
   const PI_PROVIDER = options.driverKind ?? PI_DRIVER_KIND;
   const defaultBinary = options.defaultBinary ?? "pi";
+  const subagentToolName = options.subagentToolName ?? "subagent";
+  // OMP's `task` tool ships OMP-shaped details: progress[] updates, output results,
+  // async.jobId background runs, and settled results delivered through `wait`.
+  // pi-subagents ships results[] and settles through the subagent-async widget.
+  const ompTaskDetails = subagentToolName !== "subagent";
   const providerRef = (
     nativeId: string,
     strength: "strong" | "weak" = "strong",
@@ -647,12 +653,16 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const customAnswerFollowUps = new Map<string, string[]>();
       const sessionApprovals = new Set<string>();
       // Async pi-subagents runs launched in this session, by async id, until they settle.
+      // omp `task` runs are tracked by job id; `members` maps spawned subagent id ->
+      // agent label so `wait` results (and run teardown) can settle them.
       const piAsyncRuns = new Map<
         string,
         {
           readonly turn: ActivePiTurn;
           readonly toolCallId: string;
           readonly emitted: Map<string, string>;
+          readonly members: Map<string, string>;
+          readonly omp: boolean;
         }
       >();
       // The launch snapshot arrives before the tool result that names its run.
@@ -796,6 +806,28 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           });
         });
 
+      const reportStartupPhase = Effect.fn("PiAdapterV2.reportStartupPhase")(function* (
+        phase: string | undefined,
+      ) {
+        if (sessionEntity.startupPhase === phase) return;
+        const { startupPhase: _reported, ...current } = sessionEntity;
+        sessionEntity = {
+          ...current,
+          ...(phase === undefined ? {} : { startupPhase: phase }),
+          updatedAt: yield* DateTime.now,
+        };
+        yield* emit({
+          type: "provider_session.updated",
+          driver: PI_PROVIDER,
+          providerSession: sessionEntity,
+        });
+      });
+      const reportingResume = <A, E, R>(resume: Effect.Effect<A, E, R>) =>
+        reportStartupPhase("resume").pipe(
+          Effect.andThen(resume),
+          Effect.ensuring(Effect.suspend(() => reportStartupPhase(undefined))),
+        );
+
       // Frequent notifications share the event pump's tracing boundary and outlive individual turns.
       const updateExtensionStatus = Effect.fnUntraced(function* (event: PiRpcRecord) {
         if (
@@ -925,6 +957,25 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         return value === undefined ? undefined : Math.max(0, Math.trunc(value));
       };
 
+      // Pi counts uncached input, cache reads and cache writes separately; input includes all three.
+      const piMessageTokenUsage = (usage: unknown): PiMessageTokenUsage => {
+        const uncachedInputTokens = nonNegativeInteger(usage, "input");
+        const cachedInputTokens = nonNegativeInteger(usage, "cacheRead");
+        const outputTokens = nonNegativeInteger(usage, "output");
+        return {
+          ...(uncachedInputTokens === undefined
+            ? {}
+            : {
+                inputTokens:
+                  uncachedInputTokens +
+                  (cachedInputTokens ?? 0) +
+                  (nonNegativeInteger(usage, "cacheWrite") ?? 0),
+              }),
+          ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+          ...(outputTokens === undefined ? {} : { outputTokens }),
+        };
+      };
+
       const rememberModelContextWindow = (model: unknown): number | null => {
         const provider = recordString(model, "provider");
         const id = recordString(model, "id");
@@ -1015,6 +1066,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const tokenUsageFromStats = (
         stats: unknown,
         fallbackUsedTokens: number | null,
+        messageUsage: PiMessageTokenUsage | undefined,
         updatedAt: DateTime.Utc,
       ): OrchestrationV2ProviderTurnTokenUsage | undefined => {
         const contextUsage = recordField(stats, "contextUsage");
@@ -1023,24 +1075,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           nonNegativeInteger(contextUsage, "tokens") ?? fallbackUsedTokens ?? undefined;
         if (usedTokens === undefined || maxTokens === undefined || maxTokens === 0)
           return undefined;
-
-        const totals = recordField(stats, "tokens");
-        const inputTokens = nonNegativeInteger(totals, "input");
-        const cachedInputTokens = nonNegativeInteger(totals, "cacheRead");
-        const outputTokens = nonNegativeInteger(totals, "output");
-        return {
-          usedTokens,
-          maxTokens,
-          ...(inputTokens === undefined ? {} : { inputTokens }),
-          ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
-          ...(outputTokens === undefined ? {} : { outputTokens }),
-          updatedAt: DateTime.formatIso(updatedAt),
-        };
+        // Stats `tokens` are whole-session totals; the breakdown comes from the turn's last message.
+        return { usedTokens, maxTokens, ...messageUsage, updatedAt: DateTime.formatIso(updatedAt) };
       };
 
-      const readTokenUsage = (fallbackUsedTokens: number | null, updatedAt: DateTime.Utc) =>
+      const readTokenUsage = (turn: ActivePiTurn, updatedAt: DateTime.Utc) =>
         request({ type: "get_session_stats" }, 2_000).pipe(
-          Effect.map((stats) => tokenUsageFromStats(stats, fallbackUsedTokens, updatedAt)),
+          Effect.map((stats) =>
+            tokenUsageFromStats(
+              stats,
+              turn.latestCompactionAfterTokens,
+              turn.lastMessageUsage,
+              updatedAt,
+            ),
+          ),
           Effect.orElseSucceed(() => undefined),
         );
 
@@ -1051,6 +1099,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         /* Provider events include streaming deltas; avoid a span for each update. */
         Effect.fnUntraced(function* (turn: ActivePiTurn, usage: unknown) {
           const usedTokens = nonNegativeInteger(usage, "totalTokens");
+          if (usedTokens !== undefined && usedTokens > 0) {
+            turn.lastMessageUsage = piMessageTokenUsage(usage);
+          }
           if (
             usedTokens === undefined ||
             usedTokens === 0 ||
@@ -1061,9 +1112,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return;
           }
           turn.lastLiveUsedTokens = usedTokens;
-          const inputTokens = nonNegativeInteger(usage, "input");
-          const cachedInputTokens = nonNegativeInteger(usage, "cacheRead");
-          const outputTokens = nonNegativeInteger(usage, "output");
           const updatedAt = yield* DateTime.now;
           yield* emit({
             type: "provider_turn.updated",
@@ -1074,9 +1122,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               tokenUsage: {
                 usedTokens,
                 maxTokens: contextWindow,
-                ...(inputTokens === undefined ? {} : { inputTokens }),
-                ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
-                ...(outputTokens === undefined ? {} : { outputTokens }),
+                ...turn.lastMessageUsage,
                 updatedAt: DateTime.formatIso(updatedAt),
               },
             },
@@ -1494,8 +1540,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ...(viewedImagePath === undefined ? {} : { viewedImagePath }),
           },
         });
-        if (toolName === "subagent") {
-          yield* emitSubagentTasks(turn, toolCallId, resultRecord, completed);
+        if (toolName === subagentToolName) {
+          yield* emitSubagentTasks(
+            turn,
+            toolCallId,
+            resultRecord,
+            completed,
+            isError,
+            ompTaskDetails,
+          );
+        }
+        // omp settles background `task` runs through `wait` results; pi members
+        // arrive in the subagent-async widget instead.
+        if (toolName === "wait" && ompTaskDetails && piAsyncRuns.size > 0) {
+          yield* settleOmpTaskResults(contentText(recordField(resultRecord, "content")));
         }
       });
 
@@ -1504,43 +1562,130 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         toolCallId: string,
         resultRecord: unknown,
         completed: boolean,
+        isError: boolean,
+        ompTaskDetails: boolean,
       ) {
         const details = recordField(resultRecord, "details");
         const results = recordField(details, "results");
-        if (!Array.isArray(results)) return;
+        // A background spawn's task call ends while its job still runs: its progress
+        // rows are not abandoned by the tool ending, only by a job that never reports.
+        const asyncState = recordString(recordField(details, "async"), "state");
+        const runContinues = asyncState === "running" || asyncState === "pending";
         let emitted = false;
-        for (const [index, result] of results.entries()) {
-          const agent = recordString(result, "agent");
-          const task = recordString(result, "task");
-          if (agent === undefined || task === undefined) continue;
-          emitted = true;
-          const finished = completed || recordField(result, "finished") === true;
-          const stopReason = recordString(result, "stopReason");
-          const interrupted = finished && stopReason === "aborted";
-          const failed =
-            finished &&
-            !interrupted &&
-            ((recordNumber(result, "exitCode") ?? 0) !== 0 || stopReason === "error");
-          const outputText = piSubagentOutput(result);
-          yield* emitSubagent(turn, toolCallId, `${recordNumber(result, "step") ?? index}`, {
-            agent,
-            task,
-            model: recordString(result, "model") ?? null,
-            status: interrupted
-              ? "interrupted"
-              : failed
-                ? "failed"
-                : finished
-                  ? "completed"
-                  : "running",
-            progress: !finished && outputText.length > 0 ? outputText.slice(0, 200) : undefined,
-            result: finished && outputText.length > 0 ? outputText.slice(0, 10_000) : null,
-          });
+        if (Array.isArray(results)) {
+          for (const [index, result] of results.entries()) {
+            const agent = recordString(result, "agent");
+            const task = ompTaskDetails
+              ? (recordString(result, "assignment") ?? recordString(result, "task"))
+              : recordString(result, "task");
+            if (agent === undefined || task === undefined) continue;
+            emitted = true;
+            const finished = completed || recordField(result, "finished") === true;
+            const stopReason = recordString(result, "stopReason");
+            const interrupted = finished && stopReason === "aborted";
+            const failed =
+              finished &&
+              !interrupted &&
+              ((recordNumber(result, "exitCode") ?? 0) !== 0 || stopReason === "error");
+            const outputText = piSubagentOutput(result, ompTaskDetails);
+            // One member key across progress and results, so the running card is
+            // the card that completes. omp results carry id; pi results carry step.
+            const memberKey =
+              recordString(result, "id") ?? `${recordNumber(result, "step") ?? index}`;
+            yield* emitSubagent(turn, toolCallId, memberKey, {
+              agent,
+              task,
+              model: recordString(result, "model") ?? null,
+              status: interrupted
+                ? "interrupted"
+                : failed
+                  ? "failed"
+                  : finished
+                    ? "completed"
+                    : "running",
+              progress: !finished && outputText.length > 0 ? outputText.slice(0, 200) : undefined,
+              result: finished && outputText.length > 0 ? outputText.slice(0, 10_000) : null,
+            });
+          }
         }
-        // Async launches return no results; their members arrive in the subagent-async widget.
-        const asyncId = recordString(details, "asyncId");
-        if (!emitted && asyncId !== undefined && !piAsyncRuns.has(asyncId)) {
-          const tracked = { turn, toolCallId, emitted: new Map<string, string>() };
+        // omp streams running members through `progress[]` while `results[]` is
+        // still empty. pi-subagents has no progress[]; pi keeps main's behavior.
+        if (!emitted && ompTaskDetails) {
+          const progress = recordField(details, "progress");
+          const asyncJobId = recordString(recordField(details, "async"), "jobId");
+          if (Array.isArray(progress)) {
+            for (const [index, entry] of progress.entries()) {
+              const agent = recordString(entry, "agent");
+              if (agent === undefined) continue;
+              emitted = true;
+              const status = recordString(entry, "status") ?? "running";
+              yield* emitSubagent(
+                turn,
+                toolCallId,
+                recordString(entry, "id") ?? asyncJobId ?? `${index}`,
+                {
+                  agent,
+                  task: recordString(entry, "assignment") ?? recordString(entry, "task") ?? "",
+                  model: null,
+                  // A run that still reports progress keeps its status; one the tool
+                  // abandoned ends its non-terminal members as interrupted/failed.
+                  status:
+                    completed && !runContinues
+                      ? isError
+                        ? "failed"
+                        : "interrupted"
+                      : status === "completed"
+                        ? "completed"
+                        : status === "failed" || status === "error"
+                          ? "failed"
+                          : status === "aborted"
+                            ? "interrupted"
+                            : "running",
+                  result: null,
+                },
+              );
+            }
+          }
+        }
+        // Async launches return no results; pi members arrive in the subagent-async
+        // widget, omp members in `wait`/async-result blocks. Track until it settles.
+        const asyncId =
+          recordString(details, "asyncId") ?? recordString(recordField(details, "async"), "jobId");
+        // A spawn that already settled (a blocking spawn reports the finished job)
+        // has nothing to track: its members arrived in `results`.
+        const asyncSettled = asyncState !== undefined && !runContinues;
+        if (
+          asyncId !== undefined &&
+          !asyncSettled &&
+          !piAsyncRuns.has(asyncId) &&
+          (ompTaskDetails || !emitted)
+        ) {
+          const progress = recordField(details, "progress");
+          const members = new Map<string, string>();
+          if (ompTaskDetails) {
+            // A mixed call's blocking spawns settle inline in `results`; no
+            // `<task-result>` follows for them, so tracking them would never settle.
+            const settledIds = new Set(
+              (Array.isArray(results) ? results : []).flatMap((result) => {
+                const id = recordString(result, "id");
+                return id === undefined ? [] : [id];
+              }),
+            );
+            for (const entry of Array.isArray(progress) ? progress : []) {
+              const id = recordString(entry, "id");
+              if (id === undefined || settledIds.has(id)) continue;
+              members.set(id, recordString(entry, "agent") ?? asyncId);
+            }
+            // A spawn without progress ids can only settle by its job id.
+            if (members.size === 0) members.set(asyncId, asyncId);
+          }
+          const tracked = {
+            turn,
+            toolCallId,
+            emitted: new Map<string, string>(),
+            members,
+            omp: ompTaskDetails,
+          };
           piAsyncRuns.set(asyncId, tracked);
           // Keeps the run ingesting after the coordinator's turn ends, until the run settles.
           yield* emit({
@@ -1551,6 +1696,90 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           });
           const run = latestAsyncSnapshotRuns.find((run) => recordString(run, "id") === asyncId);
           if (run !== undefined) yield* updateAsyncRun(asyncId, tracked, run);
+        }
+      });
+
+      // omp delivers background `task` results through `<task-result>` blocks: in
+      // `wait` tool results, and in the `async-result` follow-up message it records
+      // when a job finishes without a waiting agent. Both settle the tracked run.
+      const settleOmpTaskResults = Effect.fnUntraced(function* (outputText: string) {
+        if (piAsyncRuns.size === 0) return;
+        if (outputText.length === 0) return;
+        const blockPattern = /<task-result\s+([^>]*)>([\s\S]*?)<\/task-result>/g;
+        for (const match of outputText.matchAll(blockPattern)) {
+          const attrs = match[1];
+          const body = match[2];
+          if (attrs === undefined || body === undefined) continue;
+          const attribute = (name: string) => {
+            const found = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attrs);
+            return found?.[1];
+          };
+          const id = attribute("id");
+          const agent = attribute("agent");
+          const status = attribute("status") ?? "";
+          if (id === undefined || agent === undefined) continue;
+          const trackedEntry = [...piAsyncRuns.entries()].find(([, tracked]) =>
+            tracked.members.has(id),
+          );
+          if (trackedEntry === undefined) continue;
+          const [runId, tracked] = trackedEntry;
+          const output = /<output>([\s\S]*?)<\/output>/.exec(body)?.[1]?.trim() ?? "";
+          // Every parsed block settles its member. omp writes failures as
+          // `failed (exit N)` or `merge failed`; anything else (cancelled, …) is interrupted.
+          const settled =
+            status === "completed"
+              ? "completed"
+              : status.startsWith("failed") || status === "merge failed" || status === "error"
+                ? "failed"
+                : "interrupted";
+          yield* emitSubagent(tracked.turn, tracked.toolCallId, id, {
+            agent,
+            task: "",
+            model: null,
+            status: settled,
+            result: output.length > 0 ? output.slice(0, 10_000) : null,
+          });
+          tracked.members.delete(id);
+          if (tracked.members.size === 0) {
+            piAsyncRuns.delete(runId);
+            yield* clearPendingWhenTurnIdle(tracked);
+          }
+        }
+      });
+
+      // omp runs never settled by a `wait` result (the agent settled or was
+      // stopped first): mark their members interrupted and release the turn.
+      const dropUnsettledOmpRuns = Effect.fnUntraced(function* () {
+        for (const [runId, tracked] of piAsyncRuns) {
+          if (!tracked.omp) continue;
+          piAsyncRuns.delete(runId);
+          for (const [id, agent] of tracked.members) {
+            yield* emitSubagent(tracked.turn, tracked.toolCallId, id, {
+              agent,
+              task: "",
+              model: null,
+              status: "interrupted",
+              result: null,
+            });
+          }
+          yield* clearPendingWhenTurnIdle(tracked);
+        }
+      });
+
+      const clearPendingWhenTurnIdle = Effect.fnUntraced(function* (tracked: {
+        readonly turn: ActivePiTurn;
+      }) {
+        const providerTurnId = tracked.turn.providerTurn.id;
+        const stillPending = [...piAsyncRuns.values()].some(
+          (other) => other.turn.providerTurn.id === providerTurnId,
+        );
+        if (!stillPending) {
+          yield* emit({
+            type: "background_work.updated",
+            driver: PI_PROVIDER,
+            providerTurnId,
+            pending: false,
+          });
         }
       });
 
@@ -1639,12 +1868,14 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         run: unknown,
       ) {
         const children = recordField(run, "children");
+        let childrenSettled = true;
         for (const child of Array.isArray(children) ? children : []) {
           const id = recordString(child, "id");
           const agent = recordString(child, "agent");
           const status = piAsyncSubagentStatus(recordString(child, "state"));
           if (recordString(child, "kind") !== "step" || id === undefined) continue;
           if (agent === undefined || status === undefined) continue;
+          if (status === "running" || status === "pending") childrenSettled = false;
           const model = recordString(child, "model") ?? null;
           const key = `${status}:${model}`;
           if (tracked.emitted.get(id) === key) continue;
@@ -1659,6 +1890,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         const runStatus = piAsyncSubagentStatus(recordString(run, "state"));
         if (runStatus === undefined || runStatus === "running" || runStatus === "pending") return;
+        // pi-subagents can settle the run one snapshot before its last step.
+        if (!childrenSettled) return;
         piAsyncRuns.delete(runId);
         const providerTurnId = tracked.turn.providerTurn.id;
         for (const other of piAsyncRuns.values()) {
@@ -2092,9 +2325,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         const treeRefs =
           turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
-        const tokenUsage = readUsage
-          ? yield* readTokenUsage(turn.latestCompactionAfterTokens, completedAt)
-          : undefined;
+        const tokenUsage = readUsage ? yield* readTokenUsage(turn, completedAt) : undefined;
         const failure = interrupted ? null : (turn.rejectedPromptFailure ?? turn.failure);
         yield* emit({
           type: "provider_turn.updated",
@@ -2382,8 +2613,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return;
           }
           case "message_end": {
-            if (turn === null) return;
             const message = event["message"];
+            // omp records a finished background job as an `async-result` custom
+            // message carrying the same `<task-result>` envelope a `wait` returns.
+            if (
+              ompTaskDetails &&
+              recordString(message, "role") === "custom" &&
+              recordString(message, "customType") === "async-result"
+            ) {
+              yield* settleOmpTaskResults(contentText(recordField(message, "content")));
+              return;
+            }
+            if (turn === null) return;
             if (recordString(message, "role") !== "assistant") return;
             yield* completeOpenStreamItems(turn);
             const reportedProvider = recordString(message, "provider");
@@ -2560,8 +2801,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             yield* emitExtensionError(event);
             return;
           }
-          case "agent_settled": {
+          case "agent_settled":
+          // OMP never emits Pi's `agent_settled`: its RPC ends a stretch of agent
+          // activity with one `session_settled` after `agent_end` (rpc-session-settle).
+          case "session_settled": {
+            if (event["type"] === "session_settled" && !ompTaskDetails) return;
+            // A `session_settled` proves no run is live, not that a background job
+            // finished (omp excludes suppressed deliveries), so only a stopped turn
+            // abandons its runs. Live runs settle from their `wait`/async-result
+            // results; a closing session drops them in the transport handler.
             if (turn?.interrupted === true) {
+              yield* dropUnsettledOmpRuns();
               if (state === null) return;
               const liveState = yield* request({ type: "get_state" }, 2_000).pipe(
                 Effect.orElseSucceed(() => undefined),
@@ -2860,6 +3110,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             Effect.gen(function* () {
               runtimeRetired = true;
               const state = threadState;
+              // Pi ending while nothing is in flight is an idle exit, not a failure.
+              const idle =
+                state !== null &&
+                state.activeTurn === null &&
+                pendingWake === null &&
+                piAsyncRuns.size === 0 &&
+                pendingPrompts.size === 0 &&
+                !nativeCompacting &&
+                !registrationInProgress &&
+                rollbackBarrier === null &&
+                extensionStatusReset === null &&
+                pendingPromptResponsesDrained === null;
               closed = true;
               if (pendingPromptResponsesDrained !== null)
                 yield* Deferred.fail(
@@ -2877,6 +3139,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   protocolError("Pi transport closed during rollback"),
                 );
               pendingWake = null;
+              // The process is gone along with every background job: settle the runs
+              // still tracked so their cards and `background_work` do not hang.
+              yield* dropUnsettledOmpRuns();
               const interrupted = state?.activeTurn?.interrupted === true;
               if (state?.activeTurn != null) {
                 state.activeTurn.failure = interrupted
@@ -2893,7 +3158,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               if (unsolicitedActivityDetected) {
                 yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
                 yield* Queue.end(events);
-              } else if (stopRequested) {
+              } else if (stopRequested || idle) {
                 yield* updateProviderSession("stopped", null);
                 yield* Queue.end(events);
               } else {
@@ -3109,14 +3374,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             baselineModel = null;
             baselineThinking = null;
             contextWindow = null;
-            const result = yield* lifecycleRequest(
+            const result =
               resumeId != null && existing !== undefined
-                ? {
-                    type: "switch_session",
-                    sessionPath: yield* sessionFileInCwd(resumeId, existing.createdAt),
-                  }
-                : { type: "new_session" },
-            );
+                ? yield* reportingResume(
+                    lifecycleRequest({
+                      type: "switch_session",
+                      sessionPath: yield* sessionFileInCwd(resumeId, existing.createdAt),
+                    }),
+                  )
+                : yield* lifecycleRequest({ type: "new_session" });
             if (recordField(result, "cancelled") === true) {
               return yield* protocolError("A Pi extension cancelled the session switch");
             }
@@ -3353,10 +3619,16 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         },
         events: Stream.fromQueue(events),
         backgroundTasksEndWithProcess: true,
-        hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null),
-        hasPendingBackgroundWorkForThread: (providerThread) =>
+        // An async pi-subagents run dies with the Pi process, so the session stays loaded for it.
+        hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null || piAsyncRuns.size > 0),
+        hasPendingBackgroundWorkForThread: (providerThread, probe) =>
           Effect.sync(
-            () => pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id,
+            () =>
+              (pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id) ||
+              (probe?.includeSubagents === true &&
+                [...piAsyncRuns.values()].some(
+                  (run) => run.turn.turnInput.providerThread.id === providerThread.id,
+                )),
           ),
         getModelContextWindow: (selection) => {
           if (selection.instanceId !== options.instanceId) return undefined;
@@ -3491,6 +3763,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 compactCommand !== null || (payload?.message.trimStart().startsWith("/") ?? false),
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
+              lastMessageUsage: undefined,
               settleProbeGeneration: 0,
               settleWhenIdle: false,
               compactionCancelled: false,
@@ -3856,7 +4129,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             );
             return {
               providerThread: state.providerThread,
-              providerTurns: [],
               messages,
               runtimeRequests: [],
             };
@@ -4335,7 +4607,7 @@ function piAsyncSubagentStatus(
   }
 }
 
-function piSubagentOutput(result: unknown): string {
+function piSubagentOutput(result: unknown, preferOutput = false): string {
   const stopReason = recordString(result, "stopReason");
   const failed =
     (recordNumber(result, "exitCode") ?? 0) !== 0 ||
@@ -4344,6 +4616,11 @@ function piSubagentOutput(result: unknown): string {
   if (failed) {
     const failure = recordString(result, "errorMessage") || recordString(result, "stderr");
     if (failure !== undefined && failure.length > 0) return failure;
+  }
+  // omp `task` results carry the subagent's final output in `output`.
+  if (preferOutput) {
+    const output = recordString(result, "output");
+    if (output !== undefined && output.length > 0) return output;
   }
   const messages = recordField(result, "messages");
   if (!Array.isArray(messages)) return "";
@@ -4368,7 +4645,7 @@ function piExtensionDisplayName(extensionPath: string | undefined): string {
 function piThreadSnapshot(
   providerThread: OrchestrationV2ProviderThread,
 ): ProviderAdapter.ProviderAdapterV2ThreadSnapshot {
-  return { providerThread, providerTurns: [], messages: [], runtimeRequests: [] };
+  return { providerThread, messages: [], runtimeRequests: [] };
 }
 
 function piQuestion(
@@ -4550,6 +4827,9 @@ export function createPiAdapterV2Driver(options: {
           linkedToInferenceServer: input.inferenceServerId !== undefined,
           driverKind: flavor.driverKind,
           defaultBinary: flavor.binaryName,
+          ...(flavor.subagentToolName === undefined
+            ? {}
+            : { subagentToolName: flavor.subagentToolName }),
           continuationRequests,
         });
       },

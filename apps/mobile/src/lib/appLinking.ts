@@ -18,7 +18,7 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
 }
 
 /**
- * Screens that only exist with T3 Connect configured. A build without it has
+ * Screens that only exist with M3 Connect configured. A build without it has
  * no entry points to them, so a link must not open one empty. Anchored to the
  * app-relative path (after `exp://host/--/` in Expo Go) so a file route whose
  * path merely ends in one of these names still opens.
@@ -35,7 +35,14 @@ export function restoreDraftLinkState(
   if (!state || !pathname || !/^new\/draft(?:\/|$)/.test(pathname)) return state;
   const target = state.routes.at(-1);
   if (!target) return state;
-  const draft = target.params ?? {};
+  // The draft screen checks out its branch on mount; the checkout comes from the draft, not the link.
+  const {
+    branch: _branch,
+    worktreePath: _worktreePath,
+    ...draft
+  } = (target.params ?? {}) as {
+    readonly [param: string]: unknown;
+  };
   const routes = state.routes.slice(0, -1);
   routes.push({ name: "Thread", params: { draft } });
   if (pathname !== "new/draft") routes.push(target);
