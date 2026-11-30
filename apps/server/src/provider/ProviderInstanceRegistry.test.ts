@@ -715,8 +715,10 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         path.join(fixtures.claudeHomePath, ".claude.json"),
         '{"oauthAccount":{"organizationUuid":"fake-org"}}',
       );
+      const requests: Array<string> = [];
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
+          requests.push(request.url);
           if (request.url.endsWith("/api/oauth/usage")) {
             return HttpClientResponse.fromWeb(
               request,
@@ -763,7 +765,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(before.usageLimits?.windows[0]?.usedPercent).toBe(100);
       expect(before.usageLimits?.resetCredits).toBeUndefined();
       const outcome = yield* instance!.consumeResetCredit!(undefined).pipe(Effect.result);
-      return { outcome, after: yield* instance!.snapshot.getSnapshot };
+      return { outcome, after: yield* instance!.snapshot.getSnapshot, requests };
     }).pipe(
       // macOS logins live in the Keychain, where resets are never read.
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -774,11 +776,12 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     "disables Claude OAuth reset-credit scraping and returns noCredit without contacting Anthropic",
     () =>
       Effect.gen(function* () {
-        const { outcome } = yield* redeemClaudeReset({
+        const { outcome, requests } = yield* redeemClaudeReset({
           result: "reset",
           usageFailsAfterClaim: false,
         });
         expect(outcome).toMatchObject({ _tag: "Success", success: "noCredit" });
+        expect(requests).toEqual([]);
       }),
   );
 

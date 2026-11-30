@@ -191,7 +191,7 @@ export const make = Effect.gen(function* () {
     if (!allowOutOfWorkspaceReads) {
       const withinKnownWorkspace = yield* knownWorkspaces.assertContains(expandedPath).pipe(
         Effect.as(true),
-        Effect.catch(() => Effect.succeed(false)),
+        Effect.orElseSucceed(() => false),
       );
       if (!withinKnownWorkspace) return null;
     }
@@ -289,13 +289,23 @@ export const make = Effect.gen(function* () {
         relativePath: input.relativePath,
       });
     }
+    const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+      ? yield* serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+          Effect.orElseSucceed(() => false),
+        )
+      : false;
+    const assertKnownWorkspaceForRead = (realWorkspaceRoot: string) =>
+      knownWorkspaces.assertContains(realWorkspaceRoot).pipe(
+        Effect.mapError(
+          () =>
+            new WorkspacePaths.WorkspacePathOutsideRootError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
+            }),
+        ),
+      );
     if (path.isAbsolute(hostPath)) {
-      const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-        ? yield* serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-            Effect.orElseSucceed(() => false),
-          )
-        : false;
       // Native realpath hands Windows a `\\?\` path as written, `..` included,
       // so a network path must be the resolved one the check above approved.
       // Others keep POSIX `link/..` semantics, which resolving first would change.
@@ -320,15 +330,21 @@ export const make = Effect.gen(function* () {
             () => Effect.succeed(null),
           ),
         );
+        if (realWorkspaceRoot === null) {
+          return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+          });
+        }
+        yield* assertKnownWorkspaceForRead(realWorkspaceRoot);
         // Reject lexically outside paths before touching the filesystem to avoid an existence oracle.
         if (
-          realWorkspaceRoot === null ||
-          (!KnownWorkspaces.isWithinRoot(
+          !KnownWorkspaces.isWithinRoot(
             path,
             path.resolve(absolutePath),
             path.resolve(input.cwd),
           ) &&
-            !KnownWorkspaces.isWithinRoot(path, path.resolve(absolutePath), realWorkspaceRoot))
+          !KnownWorkspaces.isWithinRoot(path, path.resolve(absolutePath), realWorkspaceRoot)
         ) {
           return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
             workspaceRoot: input.cwd,
@@ -409,6 +425,9 @@ export const make = Effect.gen(function* () {
     );
     if (realWorkspaceRoot === null) {
       return { relativePath: target.relativePath, realTargetPath: null };
+    }
+    if (!allowOutOfWorkspaceReads) {
+      yield* assertKnownWorkspaceForRead(realWorkspaceRoot);
     }
     const resolved = yield* Effect.tryPromise({
       try: async () => {

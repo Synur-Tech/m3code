@@ -232,10 +232,11 @@ describe("layerSettingsWatcher", () => {
       const changes = yield* Queue.unbounded<ServerSettings>();
       const reconciled = yield* Queue.unbounded<void>();
       let reloads = 0;
+      const rebuilds: Array<ReadonlyArray<ProviderInstanceId>> = [];
       const mutator = Layer.succeed(ProviderInstanceRegistryMutator, {
         reconcile: () => Queue.offer(reconciled, undefined),
         reloadSecrets: () => Effect.sync(() => void reloads++),
-        rebuild: () => Effect.void,
+        rebuild: (ids) => Effect.sync(() => void rebuilds.push(ids)),
         applySecret: () => Effect.succeed([]),
       });
       yield* Layer.build(
@@ -243,6 +244,7 @@ describe("layerSettingsWatcher", () => {
       );
       return {
         reloads: () => reloads,
+        rebuilds: () => rebuilds,
         // Changes run one at a time, so the repeat's reconcile means the first one's reload decision is done.
         change: (settings: ServerSettings) =>
           Queue.offerAll(changes, [settings, settings]).pipe(
@@ -280,6 +282,26 @@ describe("layerSettingsWatcher", () => {
         yield* change(saved);
 
         expect(reloads()).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(ServerSettingsService.layerTest())),
+  );
+
+  effectIt.effect(
+    "rebuilds provider instances immediately when sanitizeProviderEnvironment toggles",
+    () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettingsService;
+        const { rebuilds, change } = yield* watch(yield* settings.getSettings);
+
+        yield* change(yield* settings.updateSettings({ sanitizeProviderEnvironment: false }));
+        expect(rebuilds()).toHaveLength(1);
+        expect(rebuilds()[0]!.length).toBeGreaterThan(0);
+
+        // Unrelated settings change does not trigger another rebuild.
+        yield* change(yield* settings.updateSettings({ secretProviders: provider("Personal") }));
+        expect(rebuilds()).toHaveLength(1);
+
+        yield* change(yield* settings.updateSettings({ sanitizeProviderEnvironment: true }));
+        expect(rebuilds()).toHaveLength(2);
       }).pipe(Effect.scoped, Effect.provide(ServerSettingsService.layerTest())),
   );
 });

@@ -46,9 +46,12 @@ jobs:
             exit 0
           fi
           if git merge --no-edit -m "Merge upstream/$UPSTREAM_BRANCH" "upstream/$UPSTREAM_BRANCH"; then
-            git push --force origin "HEAD:refs/heads/$CANDIDATE_BRANCH"
-            echo "result=merged" >> "$GITHUB_OUTPUT"
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            if git push --force origin "HEAD:refs/heads/$CANDIDATE_BRANCH"; then
+              echo "result=merged" >> "$GITHUB_OUTPUT"
+              echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            else
+              echo "result=push-failed" >> "$GITHUB_OUTPUT"
+            fi
           else
             git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
             git merge --abort
@@ -68,7 +71,36 @@ jobs:
           fetch-depth: 0
 
       - name: Drop checkout credentials before running merged code
-        uses: ./.github/actions/drop-checkout-credentials
+        shell: bash
+        run: |
+          # Inlined from .github/actions/drop-checkout-credentials so verify never
+          # executes an action from the untrusted merged checkout before dropping tokens.
+          # Status 1 means no match; any other failure stops the step.
+          lookup() {
+            local status=0
+            git -C "$dir" config --local "$@" || status=$?
+            if [ "$status" -gt 1 ]; then exit "$status"; fi
+          }
+          for dir in . .trusted; do
+            [ -e "$dir/.git" ] || continue
+            lookup --get-regexp '^includeif\..*\.path$' | while read -r key file; do
+              rm -f "$file"
+              git -C "$dir" config --local --unset-all "$key"
+            done
+            lookup --name-only --get-regexp '^http\..*\.extraheader$' | while read -r key; do
+              git -C "$dir" config --local --unset-all "$key"
+            done
+            remaining="$(lookup --get-regexp 'extraheader|includeif')"
+            if [ -n "$remaining" ]; then
+              echo "::error::checkout credentials are still configured in $dir"
+              exit 1
+            fi
+          done
+          rm -f "$RUNNER_TEMP"/git-credentials-*.config
+          if ls "$RUNNER_TEMP"/git-credentials-*.config 2>/dev/null; then
+            echo "::error::a checkout credential file is still present"
+            exit 1
+          fi
 
       - name: Fork invariants
         run: scripts/check-fork-invariants.sh
@@ -85,7 +117,7 @@ jobs:
 
   publish:
     needs: [merge, verify]
-    if: always() && (needs.merge.outputs.result == 'merged' || needs.merge.outputs.result == 'conflict')
+    if: always() && (needs.merge.outputs.result == 'merged' || needs.merge.outputs.result == 'conflict' || needs.merge.outputs.result == 'push-failed')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -102,15 +134,28 @@ jobs:
             || gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref="refs/heads/$SYNC_BRANCH" -f sha="$CANDIDATE_SHA"
           existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$SYNC_BRANCH" --base "$TARGET_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -z "$existing" ]; then
-            gh pr create --repo "$GITHUB_REPOSITORY" \
+            if ! gh pr create --repo "$GITHUB_REPOSITORY" \
               --base "$TARGET_BRANCH" \
               --head "$SYNC_BRANCH" \
               --title "chore: merge upstream/$UPSTREAM_BRANCH" \
-              --body "Automated upstream sync from \`$UPSTREAM_REPO\` (\`$UPSTREAM_BRANCH\`). Fork invariants, typecheck, and fork tests passed. Review before merging to \`$TARGET_BRANCH\`."
+              --body "Automated upstream sync from \`$UPSTREAM_REPO\` (\`$UPSTREAM_BRANCH\`). Fork invariants, typecheck, and fork tests passed. Review before merging to \`$TARGET_BRANCH\`."; then
+              compare_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$TARGET_BRANCH...$SYNC_BRANCH"
+              title="Upstream sync: ready to open PR"
+              body="Verified upstream merge has been pushed to \`$SYNC_BRANCH\` (\`$CANDIDATE_SHA\`), but \`gh pr create\` failed (GitHub Actions may not be permitted to create pull requests in repository settings)."$'\n\n'"Open PR: $compare_url"$'\n\n'"Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+              printf '## %s\n\n%s\n' "$title" "$body" >> "$GITHUB_STEP_SUMMARY"
+              if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" = true ]; then
+                existing_issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+                if [ -n "$existing_issue" ]; then
+                  gh issue comment "$existing_issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+                else
+                  gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+                fi
+              fi
+            fi
           fi
 
       - name: Report problem
-        if: needs.merge.outputs.result == 'conflict' || (needs.merge.outputs.result == 'merged' && needs.verify.result != 'success')
+        if: needs.merge.outputs.result == 'conflict' || needs.merge.outputs.result == 'push-failed' || (needs.merge.outputs.result == 'merged' && needs.verify.result != 'success')
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.merge.outputs.result }}
@@ -118,6 +163,9 @@ jobs:
           if [ "$RESULT" = conflict ]; then
             title="Upstream sync: merge conflicts"
             detail="Automatic merge with \`upstream/$UPSTREAM_BRANCH\` had conflicts."
+          elif [ "$RESULT" = push-failed ]; then
+            title="Upstream sync: push failed"
+            detail="Automatic merge with \`upstream/$UPSTREAM_BRANCH\` succeeded, but pushing candidate branch \`$CANDIDATE_BRANCH\` failed (for example, upstream modified \`.github/workflows/*\` and \`GITHUB_TOKEN\` lacks \`workflows\` permission)."
           else
             title="Upstream sync: checks failed"
             detail="Merge was clean but verification failed. Nothing was promoted to \`$SYNC_BRANCH\` or \`$TARGET_BRANCH\`; inspect candidate branch \`$CANDIDATE_BRANCH\`."

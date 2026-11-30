@@ -262,6 +262,9 @@ interface CreateManagerOptions {
   resolveProviderInstanceEnvironment?: Parameters<
     typeof TerminalManager.makeWithOptions
   >[0]["resolveProviderInstanceEnvironment"];
+  shouldSanitizeProviderEnvironment?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["shouldSanitizeProviderEnvironment"];
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
 }
@@ -316,6 +319,9 @@ const createManager = (
           : {}),
         ...(options.resolveProviderInstanceEnvironment !== undefined
           ? { resolveProviderInstanceEnvironment: options.resolveProviderInstanceEnvironment }
+          : {}),
+        ...(options.shouldSanitizeProviderEnvironment !== undefined
+          ? { shouldSanitizeProviderEnvironment: options.shouldSanitizeProviderEnvironment }
           : {}),
         ...(options.managedBinaryCacheDir === undefined
           ? {}
@@ -2667,12 +2673,18 @@ it.layer(
     Effect.gen(function* () {
       const providerInstanceId = ProviderInstanceId.make("codex_work");
       const { manager, ptyAdapter } = yield* createManager(5, {
-        env: { T3CODE_SECRET: "server-only" },
+        env: {
+          T3CODE_SECRET: "server-only",
+          AWS_ACCESS_KEY_ID: "AKIAHOST",
+          NPM_TOKEN: "npm_host",
+          GITHUB_TOKEN: "ghp_host",
+        },
         resolveProviderInstanceEnvironment: (requestedId, env) =>
           Effect.succeed({
             ...env,
             PROVIDER_SECRET: requestedId === providerInstanceId ? "secret-value" : "wrong",
             CODEX_HOME: "/accounts/codex-work",
+            GITHUB_TOKEN: "ghp_override",
           }),
       });
 
@@ -2683,10 +2695,34 @@ it.layer(
       expect(ptyAdapter.spawnInputs[0]?.env.PROVIDER_SECRET).toBe("secret-value");
       expect(ptyAdapter.spawnInputs[0]?.env.CODEX_HOME).toBe("/accounts/codex-work");
       expect(ptyAdapter.spawnInputs[0]?.env.CLIENT_FLAG).toBe("1");
+      expect(ptyAdapter.spawnInputs[0]?.env.GITHUB_TOKEN).toBe("ghp_override");
       expect(ptyAdapter.spawnInputs[0]?.env.T3CODE_SECRET).toBeUndefined();
+      expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBeUndefined();
+      expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBeUndefined();
       expect(snapshot).not.toHaveProperty("env");
       expect(snapshot).not.toHaveProperty("providerInstanceId");
     }),
+  );
+
+  it.effect(
+    "preserves ambient base env secrets for provider terminals when sanitization is disabled",
+    () =>
+      Effect.gen(function* () {
+        const providerInstanceId = ProviderInstanceId.make("codex_work");
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: {
+            AWS_ACCESS_KEY_ID: "AKIAHOST",
+            NPM_TOKEN: "npm_host",
+          },
+          shouldSanitizeProviderEnvironment: () => Effect.succeed(false),
+          resolveProviderInstanceEnvironment: (_requestedId, env) => Effect.succeed({ ...env }),
+        });
+
+        yield* manager.open(openInput({ providerInstanceId }));
+
+        expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
+        expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBe("npm_host");
+      }),
   );
 
   it.effect("expands a provider home named in any case on Windows", () =>

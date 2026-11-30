@@ -57,7 +57,8 @@ import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
-import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
@@ -410,7 +411,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
     if (
       isNetworkPath(input.requestedPath) &&
       (input.workspaceRoot === undefined ||
-        !isWithinRoot(path, requestedPath, path.resolve(input.workspaceRoot)))
+        !KnownWorkspaces.isWithinRoot(path, requestedPath, path.resolve(input.workspaceRoot)))
     ) {
       return yield* new AssetWorkspaceAssetNotFoundError({
         resource: input.resource,
@@ -432,6 +433,30 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         resource: input.resource,
         checkedPath: input.requestedPath,
       });
+    }
+    if (input.expectedCanonicalPath === undefined) {
+      const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+        ? yield* serverSettings.value.getSettings.pipe(
+            Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+      if (!allowOutOfWorkspaceReads) {
+        const knownWorkspaces = yield* Effect.serviceOption(KnownWorkspaces.KnownWorkspaces);
+        const withinKnownWorkspace = Option.isSome(knownWorkspaces)
+          ? yield* knownWorkspaces.value.assertContains(canonicalFile).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            )
+          : false;
+        if (!withinKnownWorkspace) {
+          return yield* new AssetWorkspaceAssetNotFoundError({
+            resource: input.resource,
+            checkedPath: input.requestedPath,
+          });
+        }
+      }
     }
     const download =
       input.resource._tag === "media-file" && input.resource.disposition === "attachment";
@@ -1071,6 +1096,23 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       Effect.orElseSucceed(() => null),
     );
     if (canonicalFile !== claims.filePath) return null;
+    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
+      ? yield* serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
+          Effect.orElseSucceed(() => false),
+        )
+      : false;
+    if (!allowOutOfWorkspaceReads) {
+      const knownWorkspaces = yield* Effect.serviceOption(KnownWorkspaces.KnownWorkspaces);
+      const withinKnownWorkspace = Option.isSome(knownWorkspaces)
+        ? yield* knownWorkspaces.value.assertContains(canonicalFile).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+      if (!withinKnownWorkspace) return null;
+    }
     const mimeType = claims.download
       ? "application/octet-stream"
       : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));

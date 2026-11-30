@@ -363,6 +363,61 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         }),
     );
 
+    it.effect(
+      "rejects reads when cwd is not a known workspace unless allowOutOfWorkspaceFileReads is enabled",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const unknownDir = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: UNKNOWN_WORKSPACE_PREFIX,
+          });
+          yield* writeTextFile(unknownDir, "secret.txt", "secret\n");
+          const absoluteSecret = path.join(unknownDir, "secret.txt");
+
+          for (const input of [
+            { cwd: unknownDir, relativePath: "secret.txt" },
+            { cwd: unknownDir, relativePath: absoluteSecret },
+          ]) {
+            const error = yield* workspaceFileSystem.readFile(input).pipe(Effect.flip);
+            expect(error).toBeInstanceOf(WorkspacePaths.WorkspacePathOutsideRootError);
+          }
+
+          if (HostProcess.Platform.defaultValue() !== "win32") {
+            const strictWorkspaces = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
+              assertContains: (cwd) =>
+                Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
+            });
+            const strictService = yield* WorkspaceFileSystem.make.pipe(
+              Effect.provide(strictWorkspaces),
+            );
+            for (const input of [
+              { cwd: "/", relativePath: "/etc/passwd" },
+              { cwd: "/", relativePath: "etc/passwd" },
+            ]) {
+              const error = yield* strictService.readFile(input).pipe(Effect.flip);
+              expect(error).toBeInstanceOf(WorkspacePaths.WorkspacePathOutsideRootError);
+            }
+          }
+
+          const optedIn = yield* WorkspaceFileSystem.make.pipe(
+            Effect.provide(
+              ServerSettings.ServerSettingsService.layerTest({
+                allowOutOfWorkspaceFileReads: true,
+              }),
+            ),
+            Effect.provide(layerKnownWorkspacesTest),
+          );
+          expect(
+            (yield* optedIn.readFile({ cwd: unknownDir, relativePath: "secret.txt" })).contents,
+          ).toBe("secret\n");
+          expect(
+            (yield* optedIn.readFile({ cwd: unknownDir, relativePath: absoluteSecret })).contents,
+          ).toBe("secret\n");
+        }),
+    );
+
     it.effect.each(["~/.claude/CLAUDE.md", "~\\.claude/CLAUDE.md"])(
       "rejects %s outside the workspace by default and reads it when opted in",
       (relativePath) =>

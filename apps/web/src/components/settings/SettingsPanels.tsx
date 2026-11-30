@@ -8,6 +8,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
+  AuthAccessWriteScope,
   type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
   type IdleCompactionMode,
@@ -85,6 +86,7 @@ import {
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
+import { useEnvironmentsWithScope } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
@@ -1864,6 +1866,10 @@ export function ThreadsSettingsPanel() {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
+  const accessWritableIds = useEnvironmentsWithScope(connectedEnvironments, AuthAccessWriteScope);
+  const canWriteAccess =
+    hasServerTargets &&
+    connectedEnvironments.every((target) => accessWritableIds.has(target.environmentId));
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
@@ -1988,8 +1994,9 @@ export function ThreadsSettingsPanel() {
               "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
             )}
             resetAction={
+              canWriteAccess &&
               settings.allowAgentAutoEnableScheduledTasks !==
-              DEFAULT_UNIFIED_SETTINGS.allowAgentAutoEnableScheduledTasks ? (
+                DEFAULT_UNIFIED_SETTINGS.allowAgentAutoEnableScheduledTasks ? (
                 <SettingResetButton
                   ariaLabel={gt("Reset agent scheduled task auto-enable to default")}
                   onClick={() =>
@@ -2005,6 +2012,7 @@ export function ThreadsSettingsPanel() {
               <ScopedSwitch
                 settingKeys={["allowAgentAutoEnableScheduledTasks"]}
                 checked={settings.allowAgentAutoEnableScheduledTasks}
+                disabled={!canWriteAccess}
                 onCheckedChange={(checked) =>
                   updateSettings({ allowAgentAutoEnableScheduledTasks: Boolean(checked) })
                 }
@@ -2020,8 +2028,9 @@ export function ThreadsSettingsPanel() {
               "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
             )}
             resetAction={
+              canWriteAccess &&
               settings.allowOutOfWorkspaceFileReads !==
-              DEFAULT_UNIFIED_SETTINGS.allowOutOfWorkspaceFileReads ? (
+                DEFAULT_UNIFIED_SETTINGS.allowOutOfWorkspaceFileReads ? (
                 <SettingResetButton
                   ariaLabel={gt("Reset out-of-workspace file reads to default")}
                   onClick={() =>
@@ -2037,6 +2046,7 @@ export function ThreadsSettingsPanel() {
               <ScopedSwitch
                 settingKeys={["allowOutOfWorkspaceFileReads"]}
                 checked={settings.allowOutOfWorkspaceFileReads}
+                disabled={!canWriteAccess}
                 onCheckedChange={(checked) =>
                   updateSettings({ allowOutOfWorkspaceFileReads: Boolean(checked) })
                 }
@@ -2052,8 +2062,9 @@ export function ThreadsSettingsPanel() {
               "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
             )}
             resetAction={
+              canWriteAccess &&
               settings.sanitizeProviderEnvironment !==
-              DEFAULT_UNIFIED_SETTINGS.sanitizeProviderEnvironment ? (
+                DEFAULT_UNIFIED_SETTINGS.sanitizeProviderEnvironment ? (
                 <SettingResetButton
                   ariaLabel={gt("Reset provider environment sanitization to default")}
                   onClick={() =>
@@ -2069,6 +2080,7 @@ export function ThreadsSettingsPanel() {
               <ScopedSwitch
                 settingKeys={["sanitizeProviderEnvironment"]}
                 checked={settings.sanitizeProviderEnvironment}
+                disabled={!canWriteAccess}
                 onCheckedChange={(checked) =>
                   updateSettings({ sanitizeProviderEnvironment: Boolean(checked) })
                 }

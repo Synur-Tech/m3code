@@ -121,9 +121,17 @@ describe("mergeProviderInstanceEnvironment", () => {
           PATH: "/bin",
           AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
           AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SECRET_KEY: "legacy-secret",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/abc",
+          AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.2/v2/credentials",
+          AWS_CONTAINER_AUTHORIZATION_TOKEN: "ecs-auth-token",
+          AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: "/var/run/secrets/ecs-token",
           GITHUB_TOKEN: "ghp_secret",
           T3CODE_DEV_AUTH_TOKEN: "dev-token",
           MY_CUSTOM_PRIVATE_KEY: "priv",
+          OPENCODE_SERVER_PASSWORD: "opencode-local-password",
         };
 
         const sanitized = yield* mergeProviderInstanceEnvironment(
@@ -133,12 +141,58 @@ describe("mergeProviderInstanceEnvironment", () => {
         expect(sanitized).toEqual({
           PATH: "/bin",
           GITHUB_TOKEN: "explicit-token",
+          OPENCODE_SERVER_PASSWORD: "opencode-local-password",
         });
 
         const unsanitized = yield* mergeProviderInstanceEnvironment(undefined, baseEnv, {
           sanitize: false,
         });
         expect(unsanitized).toEqual(baseEnv);
+      }),
+  );
+
+  it.effect(
+    "preserves AWS credentials when CLAUDE_CODE_USE_BEDROCK is enabled in base or provider env",
+    () =>
+      Effect.gen(function* () {
+        const awsBaseEnv = {
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SESSION_TOKEN: "session-token",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          GITHUB_TOKEN: "ghp_secret",
+          T3CODE_DEV_AUTH_TOKEN: "dev-token",
+        };
+
+        const fromBase = yield* mergeProviderInstanceEnvironment(undefined, {
+          ...awsBaseEnv,
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        });
+        expect(fromBase).toEqual({
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SESSION_TOKEN: "session-token",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        });
+
+        const fromProviderEnv = yield* mergeProviderInstanceEnvironment(
+          [{ name: "CLAUDE_CODE_USE_BEDROCK", value: "true", sensitive: false }],
+          awsBaseEnv,
+        );
+        expect(fromProviderEnv).toEqual({
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SESSION_TOKEN: "session-token",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          CLAUDE_CODE_USE_BEDROCK: "true",
+        });
       }),
   );
 });
