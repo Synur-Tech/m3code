@@ -225,8 +225,8 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new AgentSessionImportProjectChangedError({ projectId: input.projectId });
     }
-    // Imports run in full access, except under a policy ceiling: then in the project's default,
-    // which the policy keeps under it, so imported threads never sit above the ceiling.
+    // Imports run in DEFAULT_RUNTIME_MODE, except under a policy ceiling: then in the project's
+    // default, clamped to the ceiling so imported threads never sit above it.
     const runtimeMode =
       ceiling === undefined
         ? DEFAULT_RUNTIME_MODE

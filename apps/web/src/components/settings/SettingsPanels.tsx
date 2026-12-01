@@ -8,6 +8,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
+  AuthAccessWriteScope,
   type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
   type IdleCompactionMode,
@@ -88,6 +89,7 @@ import {
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
+import { useEnvironmentsWithScope } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
@@ -1946,6 +1948,10 @@ export function ThreadsSettingsPanel() {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
+  const accessWritableIds = useEnvironmentsWithScope(connectedEnvironments, AuthAccessWriteScope);
+  const canWriteAccess =
+    hasServerTargets &&
+    connectedEnvironments.every((target) => accessWritableIds.has(target.environmentId));
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
@@ -2059,6 +2065,113 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       <ProjectDefaultsSettings category="general" />
+
+      {!isProjectScope && hasServerTargets ? (
+        <SettingsSection id="security-and-isolation" title={gt("Security & isolation")}>
+          <SettingsRow
+            serverScoped
+            settingKeys={["allowAgentAutoEnableScheduledTasks"]}
+            {...setting("allow-agent-auto-enable-scheduled-tasks")}
+            description={gt(
+              "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+            )}
+            resetAction={
+              canWriteAccess &&
+              settings.allowAgentAutoEnableScheduledTasks !==
+                DEFAULT_UNIFIED_SETTINGS.allowAgentAutoEnableScheduledTasks ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset agent scheduled task auto-enable to default")}
+                  onClick={() =>
+                    updateSettings({
+                      allowAgentAutoEnableScheduledTasks:
+                        DEFAULT_UNIFIED_SETTINGS.allowAgentAutoEnableScheduledTasks,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["allowAgentAutoEnableScheduledTasks"]}
+                checked={settings.allowAgentAutoEnableScheduledTasks}
+                disabled={!canWriteAccess}
+                onCheckedChange={(checked) =>
+                  updateSettings({ allowAgentAutoEnableScheduledTasks: Boolean(checked) })
+                }
+                aria-label={gt("Auto-enable agent-scheduled tasks")}
+              />
+            }
+          />
+          <SettingsRow
+            serverScoped
+            settingKeys={["allowOutOfWorkspaceFileReads"]}
+            {...setting("allow-out-of-workspace-file-reads")}
+            description={gt(
+              "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+            )}
+            resetAction={
+              canWriteAccess &&
+              settings.allowOutOfWorkspaceFileReads !==
+                DEFAULT_UNIFIED_SETTINGS.allowOutOfWorkspaceFileReads ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset out-of-workspace file reads to default")}
+                  onClick={() =>
+                    updateSettings({
+                      allowOutOfWorkspaceFileReads:
+                        DEFAULT_UNIFIED_SETTINGS.allowOutOfWorkspaceFileReads,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["allowOutOfWorkspaceFileReads"]}
+                checked={settings.allowOutOfWorkspaceFileReads}
+                disabled={!canWriteAccess}
+                onCheckedChange={(checked) =>
+                  updateSettings({ allowOutOfWorkspaceFileReads: Boolean(checked) })
+                }
+                aria-label={gt("Allow reading files outside workspaces")}
+              />
+            }
+          />
+          <SettingsRow
+            serverScoped
+            settingKeys={["sanitizeProviderEnvironment"]}
+            {...setting("sanitize-provider-environment")}
+            description={gt(
+              "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
+            )}
+            resetAction={
+              canWriteAccess &&
+              settings.sanitizeProviderEnvironment !==
+                DEFAULT_UNIFIED_SETTINGS.sanitizeProviderEnvironment ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset provider environment sanitization to default")}
+                  onClick={() =>
+                    updateSettings({
+                      sanitizeProviderEnvironment:
+                        DEFAULT_UNIFIED_SETTINGS.sanitizeProviderEnvironment,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["sanitizeProviderEnvironment"]}
+                checked={settings.sanitizeProviderEnvironment}
+                disabled={!canWriteAccess}
+                onCheckedChange={(checked) =>
+                  updateSettings({ sanitizeProviderEnvironment: Boolean(checked) })
+                }
+                aria-label={gt("Sanitize provider environment")}
+              />
+            }
+          />
+        </SettingsSection>
+      ) : null}
 
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt("Snooze")}>
@@ -2331,11 +2444,13 @@ export function ThreadsSettingsPanel() {
           serverScoped
           settingKeys={["textGenerationFallback"]}
           {...setting("text-generation-fallback")}
-          description="Where background writing goes when its model cannot run. Local models only never sends it to a cloud provider you did not choose."
+          description={gt(
+            "Where background writing goes when its model cannot run. Local models only never sends it to a cloud provider you did not choose.",
+          )}
           resetAction={
             settings.textGenerationFallback !== DEFAULT_UNIFIED_SETTINGS.textGenerationFallback ? (
               <SettingResetButton
-                ariaLabel="Reset text generation fallback"
+                ariaLabel={gt("Reset text generation fallback")}
                 onClick={() =>
                   updateSettings({
                     textGenerationFallback: DEFAULT_UNIFIED_SETTINGS.textGenerationFallback,
@@ -2353,7 +2468,11 @@ export function ThreadsSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-56" aria-label="Fallback">
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-56"
+                aria-label={gt("Fallback", { $context: "text generation fallback select" })}
+              >
                 <SelectValue>
                   {(value: TextGenerationFallback) => TEXT_GENERATION_FALLBACK_LABELS[value]}
                 </SelectValue>

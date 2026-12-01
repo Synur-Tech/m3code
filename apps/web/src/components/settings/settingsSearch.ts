@@ -347,6 +347,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "allow-agent-auto-enable-scheduled-tasks",
+    title: msg("Auto-enable agent-scheduled tasks"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("security isolation scheduled task mcp approval auto enable")],
+    environmentOnly: true,
+  },
+  {
+    id: "allow-out-of-workspace-file-reads",
+    title: msg("Allow reading files outside workspaces"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("security isolation workspace filesystem read host paths ssh")],
+    environmentOnly: true,
+  },
+  {
+    id: "sanitize-provider-environment",
+    title: msg("Sanitize provider environment"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("security isolation secrets env process.env aws github token")],
+    environmentOnly: true,
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",
@@ -978,10 +1002,10 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "text-generation-fallback",
-    title: "Text generation fallback",
+    title: msg("Text generation fallback"),
     to: "/settings/threads",
     scope: "environment",
-    searchTerms: ["local models only cloud privacy background writing titles commit messages"],
+    searchTerms: [msg("local models only cloud privacy background writing titles commit messages")],
   },
   {
     id: "thread-title-instructions",
@@ -1105,10 +1129,12 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "inference-servers",
-    title: "Inference servers",
+    title: msg("Inference servers"),
     to: "/settings/inference",
     searchTerms: [
-      "local models self-hosted model server gpu ollama lm studio llama.cpp vllm sglang openai compatible base url api key context window concurrency load queue",
+      msg(
+        "local models self-hosted model server gpu ollama lm studio llama.cpp vllm sglang openai compatible base url api key context window concurrency load queue",
+      ),
     ],
     providerSettingsOnly: true,
   },
