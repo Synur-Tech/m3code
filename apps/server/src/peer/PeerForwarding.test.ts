@@ -548,6 +548,7 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       const seen = yield* Ref.make<Seen>(nothingSeen);
       const linkSession = yield* Ref.make("");
       const b = yield* serveBox(seen, linkSession);
+      yield* b.settings.updateSettings({ defaultRuntimeMode: "full-access" });
       const a = yield* makeLaptop;
       yield* linkTo(a.links, b, "full-access");
       yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);

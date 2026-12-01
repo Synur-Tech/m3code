@@ -919,7 +919,8 @@ it.effect(
                 getInstance: (id) =>
                   Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
               }),
-              ServerSettings.layerTest({}),
+              // Cross-provider fallback is the "Any provider" policy; the default keeps writing local.
+              ServerSettings.layerTest({ textGenerationFallback: "any" }),
               Layer.mock(TextGenerators.TextGenerators)({
                 runner: (id) =>
                   Effect.succeed(

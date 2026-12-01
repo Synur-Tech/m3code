@@ -546,7 +546,7 @@ describe("CLIProxyAPI built-in management API", () => {
         ],
       });
       const result = yield* (yield* test.api).readAccounts(config);
-      expect(result).toEqual([]);
+      expect(result).toEqual({ accounts: [], unreadProviders: ["antigravity"] });
       expect(test.requests.map((request) => request.path)).toEqual(["/v0/management/auth-files"]);
     }),
   );

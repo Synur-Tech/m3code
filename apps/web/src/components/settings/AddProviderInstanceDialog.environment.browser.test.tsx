@@ -314,6 +314,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
   it("advances the identity step on Enter only when the instance ID is valid", async () => {
     setup();
     await using _screen = await render(dialog());
+    await chooseCodex();
     await click("Configure manually");
 
     await userEvent.fill(input("#add-provider-instance-id"), "bad id!");
@@ -349,6 +350,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
       providerInstances: { codex: { driver: "codex", enabled: true } },
     });
     await using _screen = await render(dialog());
+    await chooseCodex();
     await click("Configure manually");
     await type("#add-provider-label", "Работа");
 

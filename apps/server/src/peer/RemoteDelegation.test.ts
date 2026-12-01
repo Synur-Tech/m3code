@@ -1424,6 +1424,7 @@ it.effect("a task named only by environment inherits the parent's model, within 
     Effect.gen(function* () {
       const thread = yield* makeBoxThread;
       const b = yield* serveBox(thread);
+      yield* b.settings.updateSettings({ defaultRuntimeMode: "full-access" });
       const offers = yield* SubscriptionRef.make<
         ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
       >([]);
