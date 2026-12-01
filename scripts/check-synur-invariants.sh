@@ -14,24 +14,42 @@ fail() {
   bad=1
 }
 
-# Tracked, non-test source lines under the given paths matching an extended regex, with
-# comment-only lines dropped. Usage: source_matches <regex> <path>...
+code_file='\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
+# A line that is only a comment: `//`, or `/*`/`*` text whose first `*/`, if any, ends the line.
+comment_only_line='^[[:space:]]*(//|(/\*|\*+($|[^*/]))([^*]|\*+[^*/])*(\*+/?)?[[:space:]]*$)'
+
+# Tracked, non-test source lines under the given paths matching an extended regex, as
+# "<shell-quoted path><TAB><line>:<text>", with comment-only lines dropped. `-a` and `-z` keep
+# the tree's .gitattributes (binary, -diff) and unusual file names from hiding a match.
+# Usage: source_matches <regex> <path>...
 source_matches() {
-  local regex="$1"
+  local regex="$1" file line_number text
   shift
-  git grep -nE "$regex" -- "$@" ':!*.test.*' ':!*.testkit.*' ':!.repos/**' \
-    | grep -E '^[^:]+\.(ts|tsx|mts|cts|js|jsx|mjs|cjs):' \
-    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/\*|\*)'
+  git grep -anzE "$regex" -- "$@" ':!*.test.*' ':!*.testkit.*' ':!.repos/**' \
+    | while IFS= read -r -d '' file && IFS= read -r -d '' line_number && IFS= read -r text; do
+      [[ "$file" =~ $code_file ]] || continue
+      [[ "$text" =~ $comment_only_line ]] && continue
+      printf '%q\t%s:%s\n' "$file" "$line_number" "$text"
+    done
 }
 
-# Whitespace-insensitive so formatter reflows do not trip the check.
+# Whitespace-insensitive so formatter reflows do not trip the check. Every definition of the key
+# (other than the optional patch field) must be the expected default, so a decoy elsewhere in the
+# file cannot stand in for the real one.
 settings_squashed="$(tr -d '[:space:]' < packages/contracts/src/settings.ts 2>/dev/null)"
+key_start='(^|[^A-Za-z0-9_$])'
+count_settings_matches() {
+  printf '%s' "$settings_squashed" | grep -oE "$key_start$1" | wc -l
+}
 expect_setting_default() {
-  local key="$1" value="$2"
-  case "$settings_squashed" in
-    *"$key:Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed($value))"*) ;;
-    *) fail "packages/contracts/src/settings.ts: $key must default to $value" ;;
-  esac
+  local key="$1" value="$2" definitions patch_fields expected
+  definitions="$(count_settings_matches "[\"']?$key[\"']?:")"
+  patch_fields="$(count_settings_matches "$key:Schema\.optionalKey\(Schema\.Boolean\)")"
+  expected="$(count_settings_matches \
+    "$key:Schema\.Boolean\.pipe\(Schema\.withDecodingDefault\(Effect\.succeed\($value\)\),?\)")"
+  if [ "$expected" -eq 0 ] || [ $((definitions - patch_fields)) -ne "$expected" ]; then
+    fail "packages/contracts/src/settings.ts: $key must default to $value"
+  fi
 }
 
 if ! grep -qE '^export const DEFAULT_RUNTIME_MODE(: RuntimeMode)? = "approval-required";' \
@@ -53,18 +71,23 @@ if [ -n "$credential_reads" ]; then
   echo "$credential_reads"
 fi
 
+cursor_runner=packages/provider-cursor/src/server/CursorAgentSdkProcessRunner.ts
+if [ -z "$(source_matches 'sanitizeHostEnvironment\(' "$cursor_runner")" ]; then
+  fail "$cursor_runner must pass the Cursor SDK worker a sanitizeHostEnvironment result"
+fi
+
 # cliproxyApi.ts asks a user-run CLIProxyAPI to call the endpoint with the proxy's own stored
 # token (the `$TOKEN$` placeholder); M3 Code never holds the Claude credential itself.
 oauth_usage_calls="$(source_matches 'api\.anthropic\.com/api/oauth/usage' "${scanned_paths[@]}" \
-  | grep -vE '^apps/server/src/usage/cliproxyApi\.ts:')"
+  | grep -v "^apps/server/src/usage/cliproxyApi\.ts$(printf '\t')")"
 if [ -n "$oauth_usage_calls" ]; then
   fail "api.anthropic.com/api/oauth/usage is called outside apps/server/src/usage/cliproxyApi.ts:"
   echo "$oauth_usage_calls"
 fi
 
-# Reviewed files that pass the full host environment to a child, with the most spreads each may
-# hold. A provider CLI must get the sanitized environment instead; a new or extra spread fails
-# until someone reviews it and updates this list.
+# Reviewed files that hand over the full host environment (`...process.env`, `env: process.env`,
+# `Object.assign(x, process.env)`), with the most such lines each may hold. A provider CLI must get
+# the sanitized environment instead; a new or extra site fails until someone reviews it here.
 reviewed_env_spreads() {
   cat <<'EOF'
 apps/desktop/scripts/dev-electron.mjs 1
@@ -87,6 +110,8 @@ apps/server/src/vcs/VcsProcess.ts 1
 apps/server/src/inference/LocalEngineManager.ts 2
 apps/server/src/process/SpawnWorker.ts 1
 packages/provider-acp/src/server/AcpSessionRuntime.ts 1
+apps/desktop/src/app/DesktopPreReadyPlatform.ts 3
+apps/server/src/cli/consoleStdin.ts 1
 EOF
 }
 # Why each entry is safe:
@@ -101,14 +126,22 @@ EOF
 # - LocalEngineManager.ts: local model servers need host GPU and driver variables.
 # - SpawnWorker.ts: fallback only when a caller passes no env; provider launches pass one.
 # - AcpSessionRuntime.ts: used only when the adapter opts into extendEnv or passes no env.
-unreviewed_env_spreads="$(source_matches '\.\.\.process\.env' "${shipped_paths[@]}" \
-  | cut -d: -f1 | sort | uniq -c \
+# - DesktopPreReadyPlatform.ts, consoleStdin.ts: read host variables to decide startup flags; no
+#   child process receives them.
+host_env_handover='\.\.\.process\.env|[Ee]nv:[[:space:]]*process\.env([^.A-Za-z0-9_$[]|$)|Object\.assign\(.*,[[:space:]]*process\.env([^.A-Za-z0-9_$[]|$)'
+unreviewed_env_spreads="$(source_matches "$host_env_handover" "${shipped_paths[@]}" \
+  | cut -f1 \
   | awk 'NR == FNR { allowed[$1] = $2; next }
-         !($2 in allowed) { print $2 ": " $1 " spread(s), not in the reviewed list"; next }
-         $1 > allowed[$2] { print $2 ": " $1 " spread(s), reviewed for " allowed[$2] }' \
-    <(reviewed_env_spreads) -)"
+         { sites[$0]++ }
+         END {
+           for (file in sites) {
+             if (!(file in allowed)) print file ": " sites[file] " site(s), not in the reviewed list"
+             else if (sites[file] > allowed[file]) print file ": " sites[file] " site(s), reviewed for " allowed[file]
+           }
+         }' \
+    <(reviewed_env_spreads) - | sort)"
 if [ -n "$unreviewed_env_spreads" ]; then
-  fail "child processes get the full host environment (...process.env) in unreviewed code:"
+  fail "child processes get the full host environment (process.env) in unreviewed code:"
   echo "$unreviewed_env_spreads"
 fi
 
