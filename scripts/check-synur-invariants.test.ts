@@ -30,15 +30,23 @@ const compliantTree: Record<string, string> = {
 
 const shells = ["bash", "/bin/bash"];
 
-const checkTree = async (shell: string, overrides: Record<string, string>) => {
+const git = (tree: string, args: ReadonlyArray<string>) =>
+  NodeChildProcess.execFileSync("git", args, { cwd: tree, encoding: "utf8" });
+
+const checkTree = async (
+  shell: string,
+  overrides: Record<string, string>,
+  afterStaging: (tree: string) => Promise<void> = async () => {},
+) => {
   const tree = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "synur-invariants-"));
   try {
     for (const [path, contents] of Object.entries({ ...compliantTree, ...overrides })) {
       await NodeFSP.mkdir(NodePath.dirname(NodePath.join(tree, path)), { recursive: true });
       await NodeFSP.writeFile(NodePath.join(tree, path), contents);
     }
-    NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: tree });
-    NodeChildProcess.execFileSync("git", ["add", "-A"], { cwd: tree });
+    git(tree, ["init", "-q"]);
+    git(tree, ["add", "-A"]);
+    await afterStaging(tree);
     return NodeChildProcess.spawnSync(shell, [script, tree], { encoding: "utf8" });
   } finally {
     await NodeFSP.rm(tree, { recursive: true, force: true });
@@ -192,5 +200,48 @@ describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
     const result = await checkTree(shell, overrides);
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(message);
+  });
+
+  it("checks committed content when .gitattributes re-encodes the checkout", async () => {
+    const scrapePath = "apps/server/src/provider/scrape.ts";
+    const result = await checkTree(
+      shell,
+      { [scrapePath]: 'readFile(join(home, ".credentials.json"));\n' },
+      async (tree) => {
+        await NodeFSP.writeFile(
+          NodePath.join(tree, ".gitattributes"),
+          "*.ts working-tree-encoding=UTF-16\n",
+        );
+        git(tree, ["add", ".gitattributes"]);
+        for (const path of Object.keys(compliantTree).concat(scrapePath)) {
+          await NodeFSP.rm(NodePath.join(tree, path));
+        }
+        git(tree, ["checkout", "--", "."]);
+        const checkedOut = await NodeFSP.readFile(NodePath.join(tree, scrapePath));
+        expect(checkedOut.includes(Buffer.from(".credentials.json"))).toBe(false);
+      },
+    );
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout).toContain("credentials");
+    expect(result.stdout).not.toContain("DEFAULT_RUNTIME_MODE");
+    expect(result.stdout).not.toContain("settings.ts");
+    expect(result.stdout).not.toContain("sanitizeHostEnvironment");
+  });
+
+  it("exits 2 when git grep cannot read a committed file", async () => {
+    const result = await checkTree(shell, {}, async (tree) => {
+      const blob = git(tree, ["rev-parse", ":apps/server/src/usage/cliproxyApi.ts"]).trim();
+      await NodeFSP.rm(NodePath.join(tree, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(2);
+    expect(result.stderr).toContain("git grep");
+  });
+
+  it("exits 2 when git grep fails on a corrupt index", async () => {
+    const result = await checkTree(shell, {}, async (tree) => {
+      await NodeFSP.writeFile(NodePath.join(tree, ".git", "index"), "not an index");
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(2);
+    expect(result.stderr).toContain("git grep failed with status 128");
   });
 });
