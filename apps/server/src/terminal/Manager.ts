@@ -2825,13 +2825,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const candidate = shellCandidates[index];
     if (!candidate) {
-      return yield* (
+      const missingCandidateError =
         lastError ??
         new PtyAdapter.PtySpawnError({
           adapter: "terminal-manager",
           attemptedShells: [],
-        })
-      );
+        });
+      return yield* missingCandidateError;
     }
 
     // PATH lookup must use the child's working directory, not the server's.
