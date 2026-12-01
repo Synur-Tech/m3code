@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -8,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
@@ -33,6 +35,25 @@ rl.on("line", (line) => {
   if (!line.trim()) return;
   const req = JSON.parse(line);
   if (req.type === "open") {
+    if (mode === "report-env") {
+      send({
+        type: "response",
+        id: req.id,
+        ok: false,
+        error: {
+          method: "agent.create",
+          cause: {
+            name: "Error",
+            message: JSON.stringify({
+              GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? null,
+              AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY ?? null,
+              HOST_MARKER: process.env.HOST_MARKER ?? null,
+            }),
+          },
+        },
+      });
+      return;
+    }
     if (mode === "config-error") {
       send({
         type: "response",
@@ -760,5 +781,57 @@ describe("CursorAgentSdkProcessRunner", () => {
           yield* session.close;
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+  const reportWorkerEnvironment = (sanitizeProviderEnvironment: boolean) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scriptPath = yield* writeFakeWorker;
+        const executable = yield* HostProcess.ExecutablePath;
+        const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
+          resolveLaunch: Effect.succeed({
+            command: executable,
+            args: [scriptPath],
+            env: { FAKE_WORKER_MODE: "report-env" },
+          }),
+          protocolLoggerFor: () => undefined,
+        });
+        const error = yield* Effect.flip(runner.open(openInput));
+        assert.instanceOf(error.cause, Error);
+        return JSON.parse(error.cause.message) as Record<string, string | null>;
+      }),
+    ).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        ...process.env,
+        GITHUB_TOKEN: "host-github-token",
+        AWS_SECRET_ACCESS_KEY: "host-aws-secret",
+        HOST_MARKER: "inherited",
+      }),
+      Effect.provide(
+        TestProviderHost.layer({
+          settings: { ...DEFAULT_SERVER_SETTINGS, sanitizeProviderEnvironment },
+        }).pipe(Layer.provideMerge(NodeServices.layer)),
+      ),
+    );
+
+  it.live("keeps ambient host secrets out of the worker when provider env is sanitized", () =>
+    Effect.gen(function* () {
+      const workerEnvironment = yield* reportWorkerEnvironment(true);
+      assert.deepStrictEqual(workerEnvironment, {
+        GITHUB_TOKEN: null,
+        AWS_SECRET_ACCESS_KEY: null,
+        HOST_MARKER: "inherited",
+      });
+    }),
+  );
+
+  it.live("passes the full host env to the worker when provider env sanitizing is off", () =>
+    Effect.gen(function* () {
+      const workerEnvironment = yield* reportWorkerEnvironment(false);
+      assert.deepStrictEqual(workerEnvironment, {
+        GITHUB_TOKEN: "host-github-token",
+        AWS_SECRET_ACCESS_KEY: "host-aws-secret",
+        HOST_MARKER: "inherited",
+      });
+    }),
   );
 });
