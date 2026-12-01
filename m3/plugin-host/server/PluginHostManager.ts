@@ -55,6 +55,72 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+// Plugins are third-party code: they get only what a process needs to run, never the host's
+// credentials (T3CODE_*, AWS_*, GITHUB_TOKEN, ...). Anything else must be declared in the manifest.
+const SIDECAR_INHERITED_ENV_NAMES = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "LANG",
+  "LANGUAGE",
+  "TZ",
+  "TERM",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "XDG_RUNTIME_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "COMSPEC",
+  "PATHEXT",
+  "USERNAME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "PROGRAMDATA",
+  "PROGRAMFILES",
+  "PROGRAMFILES(X86)",
+  "COMMONPROGRAMFILES",
+  "NUMBER_OF_PROCESSORS",
+  "PROCESSOR_ARCHITECTURE",
+  "OS",
+]);
+
+function isSidecarInheritedEnvName(name: string): boolean {
+  const upper = name.toUpperCase();
+  return SIDECAR_INHERITED_ENV_NAMES.has(upper) || upper.startsWith("LC_");
+}
+
+export function buildSidecarEnvironment(
+  hostEnv: NodeJS.ProcessEnv,
+  sidecar: {
+    readonly pluginId: string;
+    readonly declaredEnv: Readonly<Record<string, string>> | undefined;
+    readonly port: number;
+    readonly rootDir: string;
+  },
+): NodeJS.ProcessEnv {
+  const inherited = Object.fromEntries(
+    Object.entries(hostEnv).filter(([name]) => isSidecarInheritedEnvName(name)),
+  );
+  return {
+    ...inherited,
+    ...sidecar.declaredEnv,
+    PORT: String(sidecar.port),
+    M3_PLUGIN_PORT: String(sidecar.port),
+    M3_PLUGIN_ID: sidecar.pluginId,
+    M3_PLUGIN_DIR: sidecar.rootDir,
+  };
+}
+
 function resolveDefaultM3Home(): string {
   const envHome = process.env.M3CODE_HOME?.trim();
   if (envHome && envHome.length > 0) {
@@ -195,14 +261,12 @@ export class PluginHostManager {
     const port = await allocateLoopbackPort();
     const child = NodeChildProcess.spawn(manifest.runtime.command, [...manifest.runtime.args], {
       cwd: rootDir,
-      env: {
-        ...process.env,
-        ...manifest.runtime.env,
-        PORT: String(port),
-        M3_PLUGIN_PORT: String(port),
-        M3_PLUGIN_ID: manifest.id,
-        M3_PLUGIN_DIR: rootDir,
-      },
+      env: buildSidecarEnvironment(process.env, {
+        pluginId: manifest.id,
+        declaredEnv: manifest.runtime.env,
+        port,
+        rootDir,
+      }),
       stdio: ["ignore", "pipe", "pipe"],
     });
 

@@ -16,6 +16,14 @@ export interface M3PluginHttpResponse {
   readonly body: Uint8Array | string;
 }
 
+// Plugin pages are served from the app's origin, so the browser must run them in an opaque origin
+// even when opened directly rather than through the sandboxed slot iframe.
+const PLUGIN_CONTENT_HEADERS = {
+  "content-security-policy": "sandbox allow-scripts allow-forms",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+} as const;
+
 function jsonResponse(body: unknown, status = 200): M3PluginHttpResponse {
   return {
     status,
@@ -80,8 +88,8 @@ async function proxyToSidecar(
     return {
       status: upstream.status,
       headers: {
+        ...PLUGIN_CONTENT_HEADERS,
         "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
-        "cache-control": "no-store",
       },
       body: bytes,
     };
@@ -182,8 +190,8 @@ export async function handleM3PluginHttpRequest(
     return {
       status: 200,
       headers: {
+        ...PLUGIN_CONTENT_HEADERS,
         "content-type": asset.contentType,
-        "cache-control": "no-store",
       },
       body: asset.bytes,
     };
