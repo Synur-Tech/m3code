@@ -402,33 +402,35 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, VikunjaApi.Vi
             ),
           ),
 
-      probeCredential: Effect.fn("VikunjaIssueTracker.probeCredential")(function* (token, baseUrl) {
-        const rawBaseUrl = baseUrl ?? (yield* vikunja.resolveBaseUrl()) ?? "";
-        const normalized = normalizeVikunjaBaseUrl(rawBaseUrl);
-        if (normalized === null) {
-          return yield* failed(
-            "probeCredential",
-            "Enter a valid Vikunja server URL (for example https://vikunja.example.com).",
-          );
-        }
-        const credentials = { token, baseUrl: normalized };
-        const [{ user }, projects] = yield* Effect.all([
-          vikunja.viewer(credentials),
-          vikunja.listProjects(credentials),
-        ]);
-        return {
-          account: userLogin(user),
-          host: vikunjaHostFromBaseUrl(normalized),
-          baseUrl: normalized,
-          workspace: normalized,
-          scopes: projects
-            .filter((project) => project.id > 0 && !project.is_archived)
-            .map((project) => ({
-              key: String(project.id),
-              name: project.title.trim() || `Project ${project.id}`,
-            })),
-        };
-      }),
+      probeCredential: Effect.fn("VikunjaIssueTracker.probeCredential")(
+        function* (credential, baseUrl) {
+          const rawBaseUrl = baseUrl ?? (yield* vikunja.resolveBaseUrl()) ?? "";
+          const normalized = normalizeVikunjaBaseUrl(rawBaseUrl);
+          if (normalized === null) {
+            return yield* failed(
+              "probeCredential",
+              "Enter a valid Vikunja server URL (for example https://vikunja.example.com).",
+            );
+          }
+          const credentials = { token: credential.token, baseUrl: normalized };
+          const [{ user }, projects] = yield* Effect.all([
+            vikunja.viewer(credentials),
+            vikunja.listProjects(credentials),
+          ]);
+          return {
+            account: userLogin(user),
+            host: vikunjaHostFromBaseUrl(normalized),
+            baseUrl: normalized,
+            workspace: normalized,
+            scopes: projects
+              .filter((project) => project.id > 0 && !project.is_archived)
+              .map((project) => ({
+                key: String(project.id),
+                name: project.title.trim() || `Project ${project.id}`,
+              })),
+          };
+        },
+      ),
 
       getViewer: () => vikunja.viewer().pipe(Effect.map(({ user }) => userLogin(user))),
 

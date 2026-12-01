@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { ChevronRightIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Fragment, type RefObject, useRef } from "react";
 
 import { environmentThreadShells } from "~/state/threads";
@@ -141,9 +141,12 @@ function UpdateEverythingDialogContent({
         </AlertDialogTitle>
         <AlertDialogDescription>
           {version !== null ? (
-            <>
-              M3 Code <span className="font-mono text-xs">{version}</span>
-            </>
+            <T>
+              M3 Code{" "}
+              <span className="font-mono text-xs">
+                <Var>{version}</Var>
+              </span>
+            </T>
           ) : null}
           {version !== null && providerCount > 0 ? " · " : null}
           {providerCount > 0
@@ -176,7 +179,9 @@ function UpdateEverythingDialogContent({
               <span role="columnheader">
                 <T>Machine</T>
               </span>
-              <span role="columnheader">M3 Code</span>
+              <span role="columnheader">
+                <T>M3 Code</T>
+              </span>
               <span role="columnheader">
                 <T>Providers</T>
               </span>
@@ -247,11 +252,11 @@ function UpdateEverythingDialogContent({
       </ScrollArea>
       <AlertDialogFooter>
         {disabledReason !== null ? (
-          <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
+          <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
             {disabledReason}
           </p>
         ) : running > 0 ? (
-          <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
+          <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
             {stopped === 0
               ? gt(
                   "{count, plural, one {{count} running thread will be interrupted and can resume after the restart.} other {{count} running threads will be interrupted and can resume after the restart.}}",

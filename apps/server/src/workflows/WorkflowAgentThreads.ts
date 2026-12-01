@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
     return found.value.id;
   });
 
-  return WorkflowAgents.of({
+  const agents = WorkflowAgents.of({
     start: Effect.fn("WorkflowAgentThreads.start")(function* (input) {
       const id = yield* idOf(input.key);
       const environment = elsewhere(input.environment);
@@ -211,6 +211,7 @@ const make = Effect.gen(function* () {
           threadId: ThreadId.make(id),
           projectId,
           title: input.title,
+          titleRenamed: true,
           modelSelection,
           runtimeMode: input.launch?.runtimeMode ?? defaults.defaultRuntimeMode,
           interactionMode: input.launch?.interactionMode ?? "default",
@@ -330,6 +331,7 @@ const make = Effect.gen(function* () {
       return stopped.type === "interrupt_requested" ? ("stopped" as const) : ("ended" as const);
     }),
   });
+  return agents;
 });
 
 export const layer = Layer.effect(WorkflowAgents, make);

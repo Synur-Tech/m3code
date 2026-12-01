@@ -378,7 +378,7 @@ export const make = Effect.gen(function* () {
               relativePath: input.relativePath,
             });
           }
-          return { relativePath: requestedPath, realTargetPath };
+          return { relativePath: requestedPath, realTargetPath, outsideRoot: false };
         }
       }
       const realTargetPath = yield* Effect.tryPromise({
@@ -402,7 +402,7 @@ export const make = Effect.gen(function* () {
       if (!allowOutOfWorkspaceReads && realTargetPath !== null) {
         yield* assertKnownWorkspaceForRead(realTargetPath);
       }
-      return { relativePath: requestedPath, realTargetPath };
+      return { relativePath: requestedPath, realTargetPath, outsideRoot: false };
     }
 
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
@@ -430,7 +430,7 @@ export const make = Effect.gen(function* () {
       ),
     );
     if (realWorkspaceRoot === null) {
-      return { relativePath: target.relativePath, realTargetPath: null };
+      return { relativePath: target.relativePath, realTargetPath: null, outsideRoot: false };
     }
     if (!allowOutOfWorkspaceReads) {
       yield* assertKnownWorkspaceForRead(realWorkspaceRoot);
@@ -475,7 +475,10 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
-    if (!isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath)) {
+    // A link out of the workspace is rejected unless `allowOutOfWorkspaceReads` is enabled;
+    // network paths are always rejected to prevent Windows NTLM credential leaks.
+    const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
+    if (outsideRoot && (!allowOutOfWorkspaceReads || isNetworkPath(resolved.realTargetPath))) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -486,6 +489,7 @@ export const make = Effect.gen(function* () {
     return {
       relativePath: target.relativePath,
       realTargetPath: resolved.exists ? resolved.realTargetPath : null,
+      outsideRoot,
     };
   });
 
@@ -591,7 +595,13 @@ export const make = Effect.gen(function* () {
               new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
             catch: binaryFileError,
           });
-          return { relativePath: target.relativePath, contents, byteLength: stat.size, truncated };
+          return {
+            relativePath: target.relativePath,
+            contents,
+            byteLength: stat.size,
+            truncated,
+            ...(target.outsideRoot ? { readOnly: true } : {}),
+          };
         }),
       (handle) =>
         handle === null

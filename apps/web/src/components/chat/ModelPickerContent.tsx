@@ -256,21 +256,23 @@ function ModelPickerProviderNotices({
       )}
       {offerLocalSetup ? (
         <p className="shrink-0 border-t border-border/70 px-3 py-2 text-xs leading-snug text-muted-foreground">
-          No model runs on your own hardware yet.{" "}
-          <InlineButton
-            onClick={() => {
-              onRequestClose?.();
-              void navigate({
-                to: "/settings/inference",
-                search: {
-                  setup: "local",
-                  ...(environmentId === null ? {} : { machine: environmentId }),
-                },
-              });
-            }}
-          >
-            Use a local model
-          </InlineButton>
+          <T>
+            No model runs on your own hardware yet.{" "}
+            <InlineButton
+              onClick={() => {
+                onRequestClose?.();
+                void navigate({
+                  to: "/settings/inference",
+                  search: {
+                    setup: "local",
+                    ...(environmentId === null ? {} : { machine: environmentId }),
+                  },
+                });
+              }}
+            >
+              Use a local model
+            </InlineButton>
+          </T>
         </p>
       ) : null}
       {updateRequiredNotices.map(({ instanceId, notice, canUpdateInSettings }) => (
@@ -980,7 +982,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   };
 
   return (
-    <TooltipProvider delay={0}>
+    // One provider, so moving between provider icons does not repeat the hover delay.
+    <TooltipProvider>
       <WindowKeyDownListener onKeyDown={onWindowKeyDown} />
       <div
         ref={pickerContentRef}
