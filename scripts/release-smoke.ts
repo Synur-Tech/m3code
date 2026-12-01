@@ -40,6 +40,7 @@ const workspaceFiles = [
   "packages/provider-kiro/package.json",
   "packages/provider-muse/package.json",
   "packages/provider-noname/package.json",
+  "packages/provider-omp/package.json",
   "packages/provider-opencode/package.json",
   "packages/issue-tracker-linear/package.json",
   "packages/issue-tracker-vikunja/package.json",
