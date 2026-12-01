@@ -5579,5 +5579,76 @@
   "ad208e3e32c85029": "Tout masquer",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "276f71ca1aac928c": "{ahead, plural, =0 {En attente de {server} · le prochain} other {En attente de {server} · {ahead} avant}}",
+  "193a3561de6cc7eb": "Il n’a pas répondu à sa dernière vérification.",
+  "2bd8bc98b614470a": "Pas de cache de prompts : chaque requête lit tout son prompt",
+  "205bd88d78862cb8": "Démarrez {engine} avec {flag} pour garder les fils au chaud, si la mémoire le permet.",
+  "98c520a466421114": "Activez le cache de prompts du serveur pour garder les fils au chaud, si la mémoire le permet.",
+  "4fee5827ff88c546": "Le cache de prompts est plein et une moindre part de chaque prompt est mise en cache qu’avant, donc des fils sont évincés.",
+  "92e4739fad5b14d3": "Redémarrez {engine} avec un {flag} plus grand, si la mémoire le permet.",
+  "a9f099cdfcb7c3a6": "Donnez au serveur un cache de prompts plus grand, si la mémoire le permet.",
+  "9050531a40b475ae": "Vérifié à l’instant",
+  "f2d120a658cc9370": "Vérifié il y a {minutes} min",
+  "76d3cdaa75a6bd6b": "Vérifié il y a {hours} h",
+  "f8bbd173d05b1439": "Vérifié il y a {days} j",
+  "b620195e2c196bd7": "Dernière requête : {measures}",
+  "18b38b95869bf885": "{label}, en retard",
+  "ff042ee28a37ad27": "Signale les tokens en cache : oui",
+  "94617b51b0a46b0b": "Signale les tokens en cache : inconnu",
+  "d662423b8308d34c": "Dernière requête {status} à {time}",
+  "0fe6b9fa9a8d0607": "Ajoutez, modifiez et associez des serveurs d’inférence dans Paramètres → Inference sur le web ou le bureau.",
+  "d4594b7c3257ddf9": "Aucun serveur d’inférence enregistré.",
+  "9ea0945710fdb453": "Aucun modèle signalé.",
+  "0f2bab6cba839c2a": "Pas encore vérifié.",
+  "de86ca8d40dcbddb": "Dernière requête",
+  "ed699eb9efa53865": "Mesuré par la passerelle de M3",
+  "9ec6fe84dc63a014": "Derniers {window}",
+  "da21a4d128637b04": "Aucune requête via M3 sur les derniers {window}.",
+  "5f16ddc81ed21488": "Cet environnement n’a pas pu signaler l’utilisation du calcul local.",
+  "fdca490e37695311": "Calcul local",
+  "ca142d439fa0ff9c": "Cette connexion ne peut pas lire l’utilisation du calcul local.",
+  "0d220ca48582152f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " requêtes",
+    " ",
+    {
+      "t": "Text",
+      "i": 2,
+      "c": [
+        "(",
+        {
+          "i": 3,
+          "k": "_gt_value_3",
+          "v": "v"
+        },
+        " en échec)"
+      ]
+    },
+    " ",
+    "· prompt ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " · en cache",
+    " ",
+    {
+      "i": 5,
+      "k": "_gt_value_5",
+      "v": "v"
+    },
+    " · sortie",
+    " ",
+    {
+      "i": 6,
+      "k": "_gt_value_6",
+      "v": "v"
+    }
+  ]
 }

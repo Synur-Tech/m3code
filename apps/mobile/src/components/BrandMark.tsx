@@ -33,6 +33,7 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
       />
       <View className="gap-1">
         <View className="flex-row items-center gap-2">
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
           <Text className="text-lg font-t3-bold tracking-[-0.4px] text-foreground">M3 Code</Text>
           <View className="rounded-full bg-subtle px-2 py-1">
             <Text className="tm-eyebrow text-3xs text-foreground-muted">{stageLabel}</Text>

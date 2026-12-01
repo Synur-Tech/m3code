@@ -5587,5 +5587,76 @@
   "ad208e3e32c85029": "Hide all",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Waiting for {server} · next} other {Waiting for {server} · {ahead} ahead}}",
+  "193a3561de6cc7eb": "It did not answer its last check.",
+  "2bd8bc98b614470a": "No prompt cache: every request reads its whole prompt",
+  "205bd88d78862cb8": "Start {engine} with {flag} to keep threads warm, if memory allows.",
+  "98c520a466421114": "Turn on the server's prompt cache to keep threads warm, if memory allows.",
+  "4fee5827ff88c546": "The prompt cache is full and less of each prompt is cached than before, so threads are being pushed out.",
+  "92e4739fad5b14d3": "Restart {engine} with a larger {flag}, if memory allows.",
+  "a9f099cdfcb7c3a6": "Give the server a larger prompt cache, if memory allows.",
+  "9050531a40b475ae": "Checked just now",
+  "f2d120a658cc9370": "Checked {minutes}m ago",
+  "76d3cdaa75a6bd6b": "Checked {hours}h ago",
+  "f8bbd173d05b1439": "Checked {days}d ago",
+  "b620195e2c196bd7": "Last request: {measures}",
+  "18b38b95869bf885": "{label}, overdue",
+  "ff042ee28a37ad27": "Reports cached tokens: yes",
+  "94617b51b0a46b0b": "Reports cached tokens: unknown",
+  "d662423b8308d34c": "Last request {status} at {time}",
+  "0fe6b9fa9a8d0607": "Add, edit and link inference servers in web or desktop Settings → Inference.",
+  "d4594b7c3257ddf9": "No inference servers registered.",
+  "9ea0945710fdb453": "No models reported.",
+  "0f2bab6cba839c2a": "Not checked yet.",
+  "de86ca8d40dcbddb": "Last request",
+  "ed699eb9efa53865": "Measured by M3's gateway",
+  "9ec6fe84dc63a014": "Past {window}",
+  "da21a4d128637b04": "No requests through M3 in the last {window}.",
+  "5f16ddc81ed21488": "This environment could not report local compute usage.",
+  "fdca490e37695311": "Local compute",
+  "ca142d439fa0ff9c": "This connection cannot read local compute usage.",
+  "0d220ca48582152f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " requests",
+    " ",
+    {
+      "t": "Text",
+      "i": 2,
+      "c": [
+        "(",
+        {
+          "i": 3,
+          "k": "_gt_value_3",
+          "v": "v"
+        },
+        " failed)"
+      ]
+    },
+    " ",
+    "· prompt ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " · cached",
+    " ",
+    {
+      "i": 5,
+      "k": "_gt_value_5",
+      "v": "v"
+    },
+    " · output",
+    " ",
+    {
+      "i": 6,
+      "k": "_gt_value_6",
+      "v": "v"
+    }
+  ]
 }

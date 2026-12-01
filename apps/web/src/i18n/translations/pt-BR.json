@@ -12944,5 +12944,322 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Aguardando {server} · próxima} other {Aguardando {server} · {ahead} à frente}}",
+  "193a3561de6cc7eb": "Ele não respondeu à última verificação.",
+  "2bd8bc98b614470a": "Sem cache de prompt: cada requisição lê o prompt inteiro",
+  "205bd88d78862cb8": "Inicie {engine} com {flag} para manter as threads aquecidas, se a memória permitir.",
+  "98c520a466421114": "Ative o cache de prompt do servidor para manter as threads aquecidas, se a memória permitir.",
+  "4fee5827ff88c546": "O cache de prompt está cheio e uma parte menor de cada prompt fica em cache do que antes, então threads estão sendo removidas.",
+  "92e4739fad5b14d3": "Reinicie {engine} com um {flag} maior, se a memória permitir.",
+  "a9f099cdfcb7c3a6": "Dê ao servidor um cache de prompt maior, se a memória permitir.",
+  "9050531a40b475ae": "Verificado agora mesmo",
+  "f2d120a658cc9370": "Verificado há {minutes}min",
+  "76d3cdaa75a6bd6b": "Verificado há {hours}h",
+  "f8bbd173d05b1439": "Verificado há {days}d",
+  "b620195e2c196bd7": "Última requisição: {measures}",
+  "6627f5d804bac724": "Este computador",
+  "df528ee8132af276": "SSH · {target} · ainda não conectado",
+  "ba539b75c0890ff5": "Pasta na nova máquina",
+  "421f27f0de1560c4": "Pasta em {label}",
+  "569696e287894def": "Esta conexão não pode navegar por pastas.",
+  "a39374bac1678fc2": "Nenhuma pasta dentro.",
+  "d7987a2d9c920c5c": [
+    "Conectando a ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "bb186c358e440f9e": [
+    "Na primeira vez, isso instala o M3 Code em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Pode levar um minuto."
+  ],
+  "913723d280afa021": "Onde está o projeto?",
+  "9b7ddab4be025c05": "Lendo hosts SSH…",
+  "a7d679ebc6286235": "Os hosts SSH vêm de ~/.ssh/config. Escolher um faz a conexão.",
+  "04add1ea3b4a901a": "Clonar ou criar novo…",
+  "c74ab86a696f5254": "Adicionar projeto na nova máquina",
+  "7e56c13a8609a4bb": [
+    "Adicionar projeto em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "894168ff05b80df3": "Escolha uma pasta. Uma pasta inexistente será criada.",
+  "d02a0d93bc3f4630": "Usar um modelo local",
+  "1a35f4f3dc80031e": "Resolvido por você ou quando ocioso.",
+  "0c659f9a193255dd": "Falha ao adicionar o projeto",
+  "d235610ec49f6c81": "Não é possível adicionar o projeto",
+  "474dc8860ebfbe4e": "Nenhum modelo roda no seu próprio hardware ainda.",
+  "abe2cf5a08501e43": "Última requisição",
+  "cbe60f0283e34b89": "Medido pelo gateway do T3",
+  "e5db533a998fdd7b": "{model} lê apenas texto",
+  "f54b0c15e0967f15": "Verificando se {model} lê imagens",
+  "0926a53d79da1bd2": "Não se sabe se {model} lê imagens",
+  "5da39fe267eb3d72": "Ele não verá a imagem anexada. Escolha um modelo que lê imagens.",
+  "563da22d54ac3090": "A imagem é enviada mesmo assim; se o modelo não conseguir lê-la, o servidor dele avisará.",
+  "554d521913267210": "{detail} A imagem é enviada mesmo assim; se o modelo não conseguir lê-la, o servidor dele avisará.",
+  "66fb637707e9a39f": "Verificando imagens",
+  "ea32fec696e3b32a": "Verificar imagens",
+  "e243fd728b38318c": "{server} não serve mais {model}",
+  "3b44596fbccbd238": "Agora ele serve {models}. Escolha um deles ou verifique de novo se o modelo vai voltar.",
+  "c1175443f4f7c35b": "{server} não está respondendo",
+  "fd66337bc88f9184": "{url}: {message} Os modelos dele ficam ocultos até ele responder de novo.",
+  "2bba8490579e4c32": "Escolher modelo",
+  "2487bb78b4951f91": "Encontrar servidor",
+  "3c9820246189dfa8": "Uma resposta em loop foi interrompida",
+  "5ab917fcc412ac57": "Uma resposta que só raciocinava foi interrompida",
+  "242842f947503f6b": "Uma resposta que ficou em silêncio foi interrompida",
+  "c0c68bc28ef37be2": "{model} em {server} repetia o mesmo texto, então o M3 Code o interrompeu e liberou o servidor.",
+  "fc29376c8f85a239": "{model} em {server} raciocinou longamente sem responder, então o M3 Code o interrompeu e liberou o servidor.",
+  "51ae0cf0450bc721": "{model} em {server} parou de enviar qualquer coisa, então o M3 Code o interrompeu e liberou o servidor.",
+  "08e8ac8ac3e81602": "o host dele",
+  "03a99bac40f956c9": "{name} não foi movido",
+  "655fae1076b7d882": "{name} agora usa {baseUrl}",
+  "e6291ecc9e0882eb": "{name} foi movido para {baseUrl}, mas não está pronto",
+  "e774eec06d4ac93b": "Threads já em execução mantêm o endereço antigo até a sessão do agente reiniciar.",
+  "3692630b105b7340": "Verifique o endereço dele em Configurações, Inference.",
+  "964975d946e78ec8": "A busca falhou.",
+  "860ae0f124589f0b": "Lista os modelos apenas com uma chave",
+  "10e114cbcc7799c9": [
+    "Encontrar ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "57214cffc22fba17": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " não responde em ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ". Procurando servidores de modelos em ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " para onde ele pode ter sido movido."
+  ],
+  "ba4292427a7aedf7": [
+    "Pesquisando ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "dab19580af4af4ad": [
+    "Nada mais respondeu em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Se você sabe para onde ele foi, altere o endereço."
+  ],
+  "9a6778caa96d5b01": "Mesmo modelo",
+  "95e7dbb5664a9b45": [
+    "Usa a chave de ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "d37a8a2b0d0d7e10": "Usar este endereço",
+  "a6b134a328f33649": "Alterar endereço",
+  "1265553bd77d87af": "Editar {serverName}",
+  "76d1a9f4ceedb40c": "Adicionar um servidor de inferência",
+  "0223ddf9b20e12d5": "Usa o nome do host por padrão",
+  "d0d9a8ec77ca39ca": "Padrão do servidor",
+  "a027d10e064fa5c0": "Nenhum",
+  "2f130a0cfd0a6c69": "Adicionar servidor",
+  "91fdc3eff686faad": [
+    "Um servidor de modelos compatível com OpenAI que ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " consegue acessar. localhost significa o próprio ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "a5d2e8fbe9bac047": "Chave de API (opcional)",
+  "d7cce385a1723070": "Máximo de requisições simultâneas (opcional)",
+  "16921d4bf7cb7ef7": "Servidor alternativo (opcional)",
+  "f04f5aeb00097eb0": "Recebe as requisições enquanto este servidor estiver fora do ar ou inacessível, quando servir o mesmo modelo.",
+  "cd67a5e8474aab0b": "Registre os servidores de modelos desta máquina ou da sua rede (Ollama, LM Studio, llama.cpp, vLLM, SGLang). localhost significa a máquina que executa este ambiente.",
+  "d7ea4fd46e4b6582": "{environmentLabel} executa um servidor M3 Code sem servidores de inferência.",
+  "49d57330680a7b24": "Reinicie este app para instalar o servidor dele lá. Ele atualiza as máquinas SSH a cada conexão.",
+  "3afff91e049d176a": "Instale o servidor deste app nessa máquina para usar os servidores de modelos dela.",
+  "239de1e5faeccb6b": "Nenhum ambiente conectado.",
+  "7e93bee79a62edcf": "Conecte um ambiente para registrar os servidores de modelos que ele consegue acessar.",
+  "79e4d73c1bc8cf45": "Verificando",
+  "79ca35232b791625": "Nenhum servidor de modelos ainda.",
+  "91dce9c38e0bb908": "Copiado de {originLabel}; informe a chave de API novamente.",
+  "01381c96dd4d034a": "Copiado de {originLabel}.",
+  "926e12537874b83e": "{serverName} em {originLabel}",
+  "7e7a1f2e16749396": "Use-o a partir de {targetLabel} em {baseUrl}.",
+  "94e4b1968b8f52e1": "Ainda não verificado.",
+  "f54067c4081c96ed": "Usar {name}",
+  "76d2def7d3b1f0b6": "Lê imagens",
+  "3809cba503724011": "Apenas texto",
+  "51ad9a8ffe4f69fd": "Verificar imagens novamente",
+  "cd7934cdd7ff6ad4": "Encontrar servidores",
+  "27b44316eab62b46": "Adicionar servidor",
+  "7d950f10a1a83856": "Encontrar modelos locais",
+  "b8748b7091d641c5": "Adicionar aqui",
+  "1c1ddbbd4567f2ab": "Desativado",
+  "9ea0945710fdb453": "Nenhum modelo informado.",
+  "e3b1654ed2b55974": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", atrasado"
+  ],
+  "407f9490dd8d1855": "Informa tokens em cache: sim",
+  "064d1a5e48260056": "Informa tokens em cache: desconhecido",
+  "ca6deaf3da2674d0": [
+    "Última requisição ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " às",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "c424d877a3162380": "A chave de API dele é excluída deste ambiente. As instâncias de provedor vinculadas a ele mostram um aviso até você vinculá-las a outro lugar, e os servidores que o usam como alternativa deixam de fazer isso. O próprio servidor não é alterado.",
+  "a32fc6c5a36b6a95": "Remover servidor",
+  "5ae8f66682cc2142": "{serverName} (desativado)",
+  "61a568aae9a1aec4": "{serverId} (removido)",
+  "e448708b68d29236": "Servidor de inferência",
+  "d6cf01ce371ee48d": "O servidor registrado em que os modelos desta instância rodam. Gerencie os servidores em Configurações, Inference.",
+  "d450d37509c4fcab": "Nenhum",
+  "725e83d1ac76f205": "{serverName} está desativado em Configurações, Inference. Ative-o ou escolha outro servidor.",
+  "13366f4b67bd349e": "O servidor vinculado {serverId} não está mais registrado. Escolha outro servidor ou Nenhum.",
+  "2b67e86800693c97": "Executa modelos locais",
+  "ba231eea5232fa28": "Vinculado a {serverName}",
+  "c9fe266c9fef7b7c": "Todo modelo que esta instância pode selecionar roda em hardware que você controla. Instâncias locais vêm primeiro e cuidam da escrita em segundo plano, como títulos e mensagens de commit.",
+  "9b5d3bfa0144685c": "Servidor de inferência indisponível",
+  "9231083258840ae7": "Em {machine}: adicionar o servidor de modelos {server}, vincular {agent} a ele e tornar {model} o padrão para novas threads.",
+  "1496b6f762ad0932": "Em {machine}: adicionar o servidor de modelos {server}, usar {agent}, já vinculado a ele, e tornar {model} o padrão para novas threads.",
+  "387da5c11d746228": "Em {machine}: usar o servidor de modelos {server}, vincular {agent} a ele e tornar {model} o padrão para novas threads.",
+  "89d26d8fbf57e45f": "Em {machine}: usar o servidor de modelos {server}, usar {agent}, já vinculado a ele, e tornar {model} o padrão para novas threads.",
+  "e8d94d3d6008aa67": "Carregando os modelos que {agent} lista…",
+  "52c2c74f2bbfb1c7": "{agent} não está instalado em {machine}",
+  "5d65c56785f7d3cc": "{server} foi salvo e vinculado. Instale {agent} ou escolha outro agente e tente novamente.",
+  "8792a8944b05d41c": "{agent} ainda não lista {model}",
+  "6beca1916047bf87": "{agent} está vinculado a {server}, mas a lista de modelos dele ainda não foi atualizada. Tente novamente em instantes.",
+  "72fcc3fd9b70bc67": "O modelo padrão não foi salvo",
+  "e4898096e1f28f1d": "Servidor de modelos: {server}",
+  "807cfd65d6d0680c": "Agente: {agent}",
+  "8374ecef9aaace6e": "Novas threads em {machine} usam {model}",
+  "8adcd7f953d75ce9": "A escrita em segundo plano (títulos, mensagens de commit, texto de pull request) usa {writer}.",
+  "4fd158b5904a0275": "Nada foi salvo",
+  "382e7221823f37f7": "Verificando {server}…",
+  "37fd1e28ae1d5135": "{server} foi salvo, mas não está pronto",
+  "a132ba94ac0bbefb": "Ele não respondeu à verificação. Inicie-o e tente novamente.",
+  "bd1a32dddeb0b3e2": "Usar este modelo",
+  "be70b7d6758722b4": [
+    "Encontre um servidor de modelos em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (Ollama, LM Studio, llama.cpp, vLLM, SGLang, TensorFold) e execute novas threads nele. Nada sai do seu hardware."
+  ],
+  "901e41570e5206c5": [
+    "Servidores de inferência em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "6f19a5d56ac3f000": "Pesquisar novamente",
+  "995244a1785c5881": [
+    "Procurando servidores de modelos em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "fb7b85e84c6ff5b7": [
+    "Nenhum servidor de modelos respondeu em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Inicie um ou informe o endereço abaixo."
+  ],
+  "344547a54c0df8ba": [
+    "Nenhum servidor de modelos respondeu em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " nas portas habituais. Inicie um ou informe o endereço abaixo."
+  ],
+  "b66c4b0f69997b3e": "Ou informe o endereço",
+  "6b191e6c3fe6514d": "Verificar",
+  "066217798e6896ad": "Agente",
+  "25f457f910ba96b7": "Recomendado",
+  "8cf42451fb30da7e": "Experimental",
+  "2efb5df48e4b24c8": [
+    "Ainda não configurado em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "; verificado quando você se conectar."
+  ],
+  "875fd762d6a15e9f": [
+    "Adicionado como ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "d94a2d6e41b3ba81": "Precisa de uma chave de API",
+  "24cf021b4ff4df2e": "Ele respondeu, mas lista os modelos apenas com uma chave. Adicione-o em Configurações, Inference, com a chave dele."
 }

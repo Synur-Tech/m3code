@@ -5585,5 +5585,76 @@
   "ad208e3e32c85029": "Alle ausblenden",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Wartet auf {server} · als Nächstes} other {Wartet auf {server} · {ahead} davor}}",
+  "193a3561de6cc7eb": "Er hat auf die letzte Prüfung nicht geantwortet.",
+  "2bd8bc98b614470a": "Kein Prompt-Cache: Jede Anfrage liest ihren ganzen Prompt",
+  "205bd88d78862cb8": "Starte {engine} mit {flag}, um Threads warm zu halten, sofern der Speicher reicht.",
+  "98c520a466421114": "Aktiviere den Prompt-Cache des Servers, um Threads warm zu halten, sofern der Speicher reicht.",
+  "4fee5827ff88c546": "Der Prompt-Cache ist voll und von jedem Prompt wird weniger zwischengespeichert als zuvor, daher werden Threads verdrängt.",
+  "92e4739fad5b14d3": "Starte {engine} mit einem größeren {flag} neu, sofern der Speicher reicht.",
+  "a9f099cdfcb7c3a6": "Gib dem Server einen größeren Prompt-Cache, sofern der Speicher reicht.",
+  "9050531a40b475ae": "Gerade eben geprüft",
+  "f2d120a658cc9370": "Vor {minutes} Min. geprüft",
+  "76d3cdaa75a6bd6b": "Vor {hours} Std. geprüft",
+  "f8bbd173d05b1439": "Vor {days} T. geprüft",
+  "b620195e2c196bd7": "Letzte Anfrage: {measures}",
+  "18b38b95869bf885": "{label}, überfällig",
+  "ff042ee28a37ad27": "Meldet gecachte Tokens: ja",
+  "94617b51b0a46b0b": "Meldet gecachte Tokens: unbekannt",
+  "d662423b8308d34c": "Letzte Anfrage {status} um {time}",
+  "0fe6b9fa9a8d0607": "Inferenzserver fügst du in den Einstellungen → Inference im Web oder auf dem Desktop hinzu, bearbeitest und verknüpfst sie dort.",
+  "d4594b7c3257ddf9": "Keine Inferenzserver registriert.",
+  "9ea0945710fdb453": "Keine Modelle gemeldet.",
+  "0f2bab6cba839c2a": "Noch nicht geprüft.",
+  "de86ca8d40dcbddb": "Letzte Anfrage",
+  "ed699eb9efa53865": "Gemessen vom Gateway von M3",
+  "9ec6fe84dc63a014": "Letzte {window}",
+  "da21a4d128637b04": "Keine Anfragen über M3 in den letzten {window}.",
+  "5f16ddc81ed21488": "Diese Umgebung konnte die lokale Rechennutzung nicht melden.",
+  "fdca490e37695311": "Lokale Rechenleistung",
+  "ca142d439fa0ff9c": "Diese Verbindung kann die lokale Rechennutzung nicht lesen.",
+  "0d220ca48582152f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Anfragen",
+    " ",
+    {
+      "t": "Text",
+      "i": 2,
+      "c": [
+        "(",
+        {
+          "i": 3,
+          "k": "_gt_value_3",
+          "v": "v"
+        },
+        " fehlgeschlagen)"
+      ]
+    },
+    " ",
+    "· Prompt ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " · gecacht",
+    " ",
+    {
+      "i": 5,
+      "k": "_gt_value_5",
+      "v": "v"
+    },
+    " · Ausgabe",
+    " ",
+    {
+      "i": 6,
+      "k": "_gt_value_6",
+      "v": "v"
+    }
+  ]
 }

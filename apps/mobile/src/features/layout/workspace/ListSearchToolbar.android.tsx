@@ -59,6 +59,7 @@ export function ListSearchToolbar(props: {
   }, [searching, closeSearch, navigation, isTabActive, section]);
   return (
     <AppBar
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
       title="M3 Code"
       titleContent={
         <WorkspaceConnectionTitle

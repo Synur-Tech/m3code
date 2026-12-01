@@ -73,6 +73,7 @@ export function agentActivityWidgetTimeline(
   if (source.kind !== "snapshot" || !source.aggregate) {
     const props: AgentActivityProps = {
       text: agentActivityText(0, resolve),
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
       title: "M3 Code",
       subtitle:
         source.kind === "signed-out"

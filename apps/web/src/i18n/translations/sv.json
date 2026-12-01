@@ -12952,5 +12952,322 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Väntar på {server} · näst på tur} other {Väntar på {server} · {ahead} före}}",
+  "193a3561de6cc7eb": "Den svarade inte vid den senaste kontrollen.",
+  "2bd8bc98b614470a": "Ingen promptcache: varje begäran läser hela sin prompt",
+  "205bd88d78862cb8": "Starta {engine} med {flag} för att hålla trådar varma, om minnet räcker.",
+  "98c520a466421114": "Slå på serverns promptcache för att hålla trådar varma, om minnet räcker.",
+  "4fee5827ff88c546": "Promptcachen är full och en mindre del av varje prompt cachas än tidigare, så trådar trängs ut.",
+  "92e4739fad5b14d3": "Starta om {engine} med ett större {flag}, om minnet räcker.",
+  "a9f099cdfcb7c3a6": "Ge servern en större promptcache, om minnet räcker.",
+  "9050531a40b475ae": "Kontrollerad nyss",
+  "f2d120a658cc9370": "Kontrollerad {minutes} min sedan",
+  "76d3cdaa75a6bd6b": "Kontrollerad {hours} h sedan",
+  "f8bbd173d05b1439": "Kontrollerad {days} d sedan",
+  "b620195e2c196bd7": "Senaste begäran: {measures}",
+  "6627f5d804bac724": "Den här datorn",
+  "df528ee8132af276": "SSH · {target} · inte ansluten än",
+  "ba539b75c0890ff5": "Mapp på den nya maskinen",
+  "421f27f0de1560c4": "Mapp på {label}",
+  "569696e287894def": "Den här anslutningen kan inte bläddra i mappar.",
+  "a39374bac1678fc2": "Inga mappar här.",
+  "d7987a2d9c920c5c": [
+    "Ansluter till ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "bb186c358e440f9e": [
+    "Första gången installeras M3 Code på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Det kan ta en minut."
+  ],
+  "913723d280afa021": "Var finns projektet?",
+  "9b7ddab4be025c05": "Läser SSH-värdar…",
+  "a7d679ebc6286235": "SSH-värdar hämtas från ~/.ssh/config. Om du väljer en ansluts den.",
+  "04add1ea3b4a901a": "Klona eller skapa nytt…",
+  "c74ab86a696f5254": "Lägg till projekt på den nya maskinen",
+  "7e56c13a8609a4bb": [
+    "Lägg till projekt på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "894168ff05b80df3": "Välj en mapp. En mapp som saknas skapas.",
+  "d02a0d93bc3f4630": "Använd en lokal modell",
+  "1a35f4f3dc80031e": "Avgörs av dig eller vid inaktivitet.",
+  "0c659f9a193255dd": "Det gick inte att lägga till projektet",
+  "d235610ec49f6c81": "Kan inte lägga till projektet",
+  "474dc8860ebfbe4e": "Ingen modell körs på din egen hårdvara än.",
+  "abe2cf5a08501e43": "Senaste begäran",
+  "cbe60f0283e34b89": "Uppmätt av T3:s gateway",
+  "e5db533a998fdd7b": "{model} läser bara text",
+  "f54b0c15e0967f15": "Kontrollerar om {model} läser bilder",
+  "0926a53d79da1bd2": "Okänt om {model} läser bilder",
+  "5da39fe267eb3d72": "Den ser inte den bifogade bilden. Välj en modell som läser bilder.",
+  "563da22d54ac3090": "Bilden skickas ändå; om modellen inte kan läsa den säger dess server det.",
+  "554d521913267210": "{detail} Bilden skickas ändå; om modellen inte kan läsa den säger dess server det.",
+  "66fb637707e9a39f": "Kontrollerar bilder",
+  "ea32fec696e3b32a": "Kontrollera bilder",
+  "e243fd728b38318c": "{server} tillhandahåller inte längre {model}",
+  "3b44596fbccbd238": "Den tillhandahåller {models} nu. Välj en av dem, eller kontrollera igen om modellen kommer tillbaka.",
+  "c1175443f4f7c35b": "{server} svarar inte",
+  "fd66337bc88f9184": "{url}: {message} Dess modeller är dolda tills den svarar igen.",
+  "2bba8490579e4c32": "Välj modell",
+  "2487bb78b4951f91": "Hitta server",
+  "3c9820246189dfa8": "Stoppade ett svar som gick i loop",
+  "5ab917fcc412ac57": "Stoppade ett svar som bara resonerade",
+  "242842f947503f6b": "Stoppade ett svar som tystnade",
+  "c0c68bc28ef37be2": "{model} på {server} upprepade samma text, så M3 Code stoppade den och frigjorde servern.",
+  "fc29376c8f85a239": "{model} på {server} resonerade länge utan att svara, så M3 Code stoppade den och frigjorde servern.",
+  "51ae0cf0450bc721": "{model} på {server} slutade skicka något, så M3 Code stoppade den och frigjorde servern.",
+  "08e8ac8ac3e81602": "dess värd",
+  "03a99bac40f956c9": "{name} flyttades inte",
+  "655fae1076b7d882": "{name} använder nu {baseUrl}",
+  "e6291ecc9e0882eb": "{name} flyttades till {baseUrl} men är inte redo",
+  "e774eec06d4ac93b": "Trådar som redan körs behåller den gamla adressen tills deras agentsession startar om.",
+  "3692630b105b7340": "Kontrollera dess adress i Inställningar, Inference.",
+  "964975d946e78ec8": "Sökningen misslyckades.",
+  "860ae0f124589f0b": "Listar sina modeller bara med en nyckel",
+  "10e114cbcc7799c9": [
+    "Hitta ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "57214cffc22fba17": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " svarar inte på ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ". Letar efter modellservrar på ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " som den kan ha flyttat till."
+  ],
+  "ba4292427a7aedf7": [
+    "Söker på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "dab19580af4af4ad": [
+    "Inget annat svarade på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Om du vet vart den flyttade, ändra dess adress."
+  ],
+  "9a6778caa96d5b01": "Samma modell",
+  "95e7dbb5664a9b45": [
+    "Använder nyckeln för ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "d37a8a2b0d0d7e10": "Använd den här adressen",
+  "a6b134a328f33649": "Ändra adress",
+  "1265553bd77d87af": "Redigera {serverName}",
+  "76d1a9f4ceedb40c": "Lägg till en inferensserver",
+  "0223ddf9b20e12d5": "Standard är värdnamnet",
+  "d0d9a8ec77ca39ca": "Serverns standard",
+  "a027d10e064fa5c0": "Ingen",
+  "2f130a0cfd0a6c69": "Lägg till server",
+  "91fdc3eff686faad": [
+    "En OpenAI-kompatibel modellserver som ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " kan nå. localhost betyder ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " själv."
+  ],
+  "a5d2e8fbe9bac047": "API-nyckel (valfritt)",
+  "d7cce385a1723070": "Max samtidiga begäranden (valfritt)",
+  "16921d4bf7cb7ef7": "Reservserver (valfritt)",
+  "f04f5aeb00097eb0": "Tar emot begäranden när den här servern är nere eller onåbar, om den tillhandahåller samma modell.",
+  "cd67a5e8474aab0b": "Registrera modellservrarna på den här maskinen eller i ditt nätverk (Ollama, LM Studio, llama.cpp, vLLM, SGLang). localhost betyder maskinen som kör den här miljön.",
+  "d7ea4fd46e4b6582": "{environmentLabel} kör en M3 Code-server utan inferensservrar.",
+  "49d57330680a7b24": "Starta om den här appen för att installera dess egen server där. Den uppdaterar SSH-maskiner varje gång den ansluter.",
+  "3afff91e049d176a": "Installera den här appens server på den maskinen för att använda modellservrar där.",
+  "239de1e5faeccb6b": "Ingen miljö ansluten.",
+  "7e93bee79a62edcf": "Anslut en miljö för att registrera modellservrarna den kan nå.",
+  "79e4d73c1bc8cf45": "Kontrollerar",
+  "79ca35232b791625": "Inga modellservrar än.",
+  "91dce9c38e0bb908": "Kopierad från {originLabel}; ange dess API-nyckel igen.",
+  "01381c96dd4d034a": "Kopierad från {originLabel}.",
+  "926e12537874b83e": "{serverName} på {originLabel}",
+  "7e7a1f2e16749396": "Använd den från {targetLabel} på {baseUrl}.",
+  "94e4b1968b8f52e1": "Inte kontrollerad än.",
+  "f54067c4081c96ed": "Använd {name}",
+  "76d2def7d3b1f0b6": "Läser bilder",
+  "3809cba503724011": "Bara text",
+  "51ad9a8ffe4f69fd": "Kontrollera bilder igen",
+  "cd7934cdd7ff6ad4": "Hitta servrar",
+  "27b44316eab62b46": "Lägg till server",
+  "7d950f10a1a83856": "Hitta lokala modeller",
+  "b8748b7091d641c5": "Lägg till här",
+  "1c1ddbbd4567f2ab": "Inaktiverad",
+  "9ea0945710fdb453": "Inga modeller rapporterade.",
+  "e3b1654ed2b55974": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", försenad"
+  ],
+  "407f9490dd8d1855": "Rapporterar cachade token: ja",
+  "064d1a5e48260056": "Rapporterar cachade token: okänt",
+  "ca6deaf3da2674d0": [
+    "Senaste begäran ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " kl.",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "c424d877a3162380": "Dess API-nyckel tas bort från den här miljön. Leverantörsinstanser som är länkade till den visar en varning tills du länkar dem någon annanstans, och servrar som använder den som reserv slutar med det. Själva servern påverkas inte.",
+  "a32fc6c5a36b6a95": "Ta bort server",
+  "5ae8f66682cc2142": "{serverName} (inaktiverad)",
+  "61a568aae9a1aec4": "{serverId} (borttagen)",
+  "e448708b68d29236": "Inferensserver",
+  "d6cf01ce371ee48d": "Den registrerade server som den här instansens modeller körs på. Hantera servrar i Inställningar, Inference.",
+  "d450d37509c4fcab": "Ingen",
+  "725e83d1ac76f205": "{serverName} är inaktiverad i Inställningar, Inference. Aktivera den eller välj en annan server.",
+  "13366f4b67bd349e": "Den länkade servern {serverId} är inte längre registrerad. Välj en annan server eller Ingen.",
+  "2b67e86800693c97": "Kör lokala modeller",
+  "ba231eea5232fa28": "Länkad till {serverName}",
+  "c9fe266c9fef7b7c": "Varje modell som den här instansen kan välja körs på hårdvara du kontrollerar. Lokala instanser kommer först och sköter skrivande i bakgrunden, som titlar och commit-meddelanden.",
+  "9b5d3bfa0144685c": "Inferensservern är inte tillgänglig",
+  "9231083258840ae7": "På {machine}: lägg till modellservern {server}, länka {agent} till den och gör {model} till standard för nya trådar.",
+  "1496b6f762ad0932": "På {machine}: lägg till modellservern {server}, använd {agent}, som redan är länkad till den, och gör {model} till standard för nya trådar.",
+  "387da5c11d746228": "På {machine}: använd modellservern {server}, länka {agent} till den och gör {model} till standard för nya trådar.",
+  "89d26d8fbf57e45f": "På {machine}: använd modellservern {server}, använd {agent}, som redan är länkad till den, och gör {model} till standard för nya trådar.",
+  "e8d94d3d6008aa67": "Läser in modellerna som {agent} listar…",
+  "52c2c74f2bbfb1c7": "{agent} är inte installerad på {machine}",
+  "5d65c56785f7d3cc": "{server} är sparad och länkad. Installera {agent}, eller välj en annan agent och försök igen.",
+  "8792a8944b05d41c": "{agent} listar inte {model} än",
+  "6beca1916047bf87": "{agent} är länkad till {server}, men dess modellista har inte hunnit uppdateras. Försök igen om en stund.",
+  "72fcc3fd9b70bc67": "Standardmodellen sparades inte",
+  "e4898096e1f28f1d": "Modellserver: {server}",
+  "807cfd65d6d0680c": "Agent: {agent}",
+  "8374ecef9aaace6e": "Nya trådar på {machine} använder {model}",
+  "8adcd7f953d75ce9": "Skrivande i bakgrunden (titlar, commit-meddelanden, pull request-text) använder {writer}.",
+  "4fd158b5904a0275": "Inget sparades",
+  "382e7221823f37f7": "Kontrollerar {server}…",
+  "37fd1e28ae1d5135": "{server} är sparad men inte redo",
+  "a132ba94ac0bbefb": "Den svarade inte på kontrollen. Starta den och försök igen.",
+  "bd1a32dddeb0b3e2": "Använd den här modellen",
+  "be70b7d6758722b4": [
+    "Hitta en modellserver på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (Ollama, LM Studio, llama.cpp, vLLM, SGLang, TensorFold) och kör nya trådar på den. Inget lämnar din hårdvara."
+  ],
+  "901e41570e5206c5": [
+    "Inferensservrar på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "6f19a5d56ac3f000": "Sök igen",
+  "995244a1785c5881": [
+    "Letar efter modellservrar på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "fb7b85e84c6ff5b7": [
+    "Ingen modellserver svarade på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Starta en eller ange dess adress nedan."
+  ],
+  "344547a54c0df8ba": [
+    "Ingen modellserver svarade på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " på de vanliga portarna. Starta en eller ange dess adress nedan."
+  ],
+  "b66c4b0f69997b3e": "Eller ange dess adress",
+  "6b191e6c3fe6514d": "Kontrollera",
+  "066217798e6896ad": "Agent",
+  "25f457f910ba96b7": "Rekommenderad",
+  "8cf42451fb30da7e": "Experimentell",
+  "2efb5df48e4b24c8": [
+    "Inte konfigurerad på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " än; kontrolleras när du ansluter."
+  ],
+  "875fd762d6a15e9f": [
+    "Tillagd som ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "d94a2d6e41b3ba81": "Behöver en API-nyckel",
+  "24cf021b4ff4df2e": "Den svarade, men listar sina modeller bara med en nyckel. Lägg till den i Inställningar, Inference, med dess nyckel."
 }
