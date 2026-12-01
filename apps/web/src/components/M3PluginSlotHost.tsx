@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from "react";
 
 const M3_PLUGIN_BRIDGE_VERSION = 1 as const;
 const API_BASE = "/api/m3-plugins";
+// Plugin pages share the app's origin; without allow-same-origin they run in an opaque one and
+// can reach the app only through the postMessage bridge.
+const PLUGIN_FRAME_SANDBOX = "allow-scripts allow-forms";
 
 type M3PluginSlot = "sidebar-tab" | "right-panel" | "thread-toolbar" | "modal";
 
@@ -77,6 +80,17 @@ function buildBridgeEvent(eventName: string, payload: Record<string, unknown>) {
   };
 }
 
+function findPluginIdForFrameWindow(
+  frames: ReadonlyMap<string, HTMLIFrameElement>,
+  source: MessageEventSource | null,
+): string | undefined {
+  if (source === null) return undefined;
+  for (const [pluginId, frame] of frames) {
+    if (frame.contentWindow === source) return pluginId;
+  }
+  return undefined;
+}
+
 /**
  * Single-line integration seam for `apps/web/src/routes/_chat.tsx`.
  * Renders sandboxed `<iframe>` slots (`sidebar-tab`, `right-panel`, `thread-toolbar`, `modal`),
@@ -149,7 +163,9 @@ export function M3PluginSlotHost() {
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (!isBridgeCommand(event.data)) return;
-      const msg = event.data;
+      const senderPluginId = findPluginIdForFrameWindow(iframeRefs.current, event.source);
+      if (senderPluginId === undefined) return;
+      const msg = { ...event.data, pluginId: senderPluginId };
       const reply = (
         outcome:
           | { readonly ok: true; readonly result?: unknown }
@@ -194,7 +210,7 @@ export function M3PluginSlotHost() {
         case "file:open":
           window.dispatchEvent(
             new CustomEvent(`m3-plugin:${msg.command}`, {
-              detail: { pluginId: msg.pluginId, ...msg.payload },
+              detail: { ...msg.payload, pluginId: msg.pluginId },
             }),
           );
           reply({ ok: true, result: { dispatched: msg.command } });
@@ -336,7 +352,7 @@ export function M3PluginSlotHost() {
               ref={registerIframe(plugin.manifest.id)}
               title={plugin.manifest.name}
               src={plugin.entryUrl ?? undefined}
-              sandbox="allow-scripts allow-forms allow-same-origin"
+              sandbox={PLUGIN_FRAME_SANDBOX}
               style={{
                 height: 32,
                 width: 180,
@@ -393,7 +409,7 @@ export function M3PluginSlotHost() {
             ref={registerIframe(activeRightPlugin.manifest.id)}
             title={activeRightPlugin.manifest.name}
             src={activeRightPlugin.entryUrl}
-            sandbox="allow-scripts allow-forms allow-same-origin"
+            sandbox={PLUGIN_FRAME_SANDBOX}
             style={{ flex: 1, width: "100%", border: 0 }}
           />
         </aside>
@@ -439,7 +455,7 @@ export function M3PluginSlotHost() {
             ref={registerIframe(activeTabPlugin.manifest.id)}
             title={activeTabPlugin.manifest.name}
             src={activeTabPlugin.entryUrl}
-            sandbox="allow-scripts allow-forms allow-same-origin"
+            sandbox={PLUGIN_FRAME_SANDBOX}
             style={{ flex: 1, width: "100%", border: 0 }}
           />
         </div>
@@ -497,7 +513,7 @@ export function M3PluginSlotHost() {
               ref={registerIframe(activeModalPlugin.manifest.id)}
               title={activeModalPlugin.manifest.name}
               src={activeModalPlugin.entryUrl}
-              sandbox="allow-scripts allow-forms allow-same-origin"
+              sandbox={PLUGIN_FRAME_SANDBOX}
               style={{ flex: 1, width: "100%", border: 0 }}
             />
           </div>

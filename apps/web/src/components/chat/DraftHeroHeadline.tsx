@@ -210,7 +210,7 @@ export function DraftHeroHeadline({
         if (!item) return;
         setPickerOpen(false);
         if (item.value === ADD_PROJECT_VALUE) {
-          openAddProjectDialog();
+          openAddProjectDialog(draftId);
           return;
         }
         const entry = projectEntryByKey.get(item.value);
@@ -309,7 +309,7 @@ export function DraftHeroHeadline({
   ) : (
     <button
       type="button"
-      onClick={openAddProjectDialog}
+      onClick={() => openAddProjectDialog(draftId)}
       className="pointer-events-auto inline min-w-0 max-w-full cursor-pointer border-muted-foreground/35 border-b border-dotted text-muted-foreground/60 transition-colors hover:border-muted-foreground/60 hover:text-muted-foreground/80 focus-visible:rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <DraftProjectName value={activeProjectTitle ?? gt("Add a project")} singleLine />

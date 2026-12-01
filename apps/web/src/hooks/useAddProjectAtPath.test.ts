@@ -6,14 +6,11 @@ describe("resolveAddProjectPath", () => {
   it.each([
     {
       input: { rawCwd: "C:\\code\\app", platform: "Linux", currentProjectCwd: null },
-      expected: {
-        kind: "invalid",
-        message: "Windows-style paths are only supported on Windows.",
-      },
+      expected: { kind: "invalid", reason: "windows-path" },
     },
     {
       input: { rawCwd: "./app", platform: "Linux", currentProjectCwd: null },
-      expected: { kind: "invalid", message: "Relative paths require an active project." },
+      expected: { kind: "invalid", reason: "relative-without-project" },
     },
     {
       input: { rawCwd: "../app", platform: "Linux", currentProjectCwd: "/home/me/web" },

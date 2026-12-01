@@ -25,21 +25,36 @@ interface FontChoice<Id extends string> {
   readonly detail?: string;
 }
 
+const SYSTEM_MONO_TYPEFACE = Platform.OS === "ios" ? "SF Mono" : undefined;
+
 const FONT_CHOICES: ReadonlyArray<FontChoice<MobileFontId>> = [
+  { id: "inter", label: msg("Inter", { $context: "font choice: the Inter typeface name" }) },
   {
     id: "system",
     label: msg("System", { $context: "font choice: the device's own system font" }),
     // oxlint-disable-next-line t3code/no-untranslated-copy -- typeface names are not translated
     detail: Platform.OS === "ios" ? "SF Pro" : "Roboto",
   },
-  { id: "dm-sans", label: msg("DM Sans", { $context: "font choice: the DM Sans typeface name" }) },
+  {
+    id: "monospace",
+    label: msg("Monospace", {
+      $context: "font choice: the device's own monospace font for all app text",
+    }),
+    detail: SYSTEM_MONO_TYPEFACE,
+  },
 ];
 
 const MONO_FONT_CHOICES: ReadonlyArray<FontChoice<MobileMonoFontId>> = [
   {
+    id: "jetbrains-mono",
+    label: msg("JetBrains Mono", {
+      $context: "font choice: the JetBrains Mono typeface name",
+    }),
+  },
+  {
     id: "system",
     label: msg("System", { $context: "font choice: the device's own system font" }),
-    detail: Platform.OS === "ios" ? "SF Mono" : undefined,
+    detail: SYSTEM_MONO_TYPEFACE,
   },
   {
     id: "meslo",
@@ -95,17 +110,13 @@ export function TextAppearanceSection() {
     setFontId,
     monoFontId,
     setMonoFontId,
-    setUseMonospaceFont,
     mathRenderingEnabled,
     setMathRenderingEnabled,
   } = useAppearancePreferences();
 
   return (
     <SettingsSection title={gt("Text", { $context: "settings section for text size" })}>
-      <TextAppearancePreview
-        fontSize={appearance.baseFontSize}
-        useMonospaceFont={appearance.useMonospaceFont}
-      />
+      <TextAppearancePreview fontSize={appearance.baseFontSize} />
       <AppearancePreviewSeparator />
       <FontSizeSliderRow
         disabled={!isReady}
@@ -135,13 +146,6 @@ export function TextAppearanceSection() {
         choices={MONO_FONT_CHOICES}
         selected={monoFontId}
         onSelect={setMonoFontId}
-      />
-      <SettingsSwitchRow
-        disabled={!isReady}
-        icon="chevron.left.forwardslash.chevron.right"
-        label={gt("Use monospace font")}
-        value={appearance.useMonospaceFont}
-        onValueChange={setUseMonospaceFont}
       />
       <SettingsSwitchRow
         disabled={!isReady}

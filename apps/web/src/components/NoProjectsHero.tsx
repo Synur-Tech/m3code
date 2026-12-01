@@ -39,7 +39,7 @@ export function NoProjectsHero() {
                   : gt("Add a project, or start without one.")}
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
-                <Button size="sm" onClick={openAddProjectDialog}>
+                <Button size="sm" onClick={() => openAddProjectDialog()}>
                   <PlusIcon className="size-4" />
                   <T>Add project</T>
                 </Button>

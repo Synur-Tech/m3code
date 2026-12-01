@@ -1,27 +1,7 @@
 import { Platform } from "react-native";
 
-export const FONT_FAMILIES = {
-  regular: "Inter-Regular",
-  medium: "Inter-Medium",
-  bold: "Inter-Bold",
-  display: "SairaCondensed-Light",
-  displayMedium: "SairaCondensed-Medium",
-  mono: "JetBrainsMono-Regular",
-  monoBold: "JetBrainsMono-Bold",
-} as const;
-
-export interface ResolvedFontFamilies {
-  readonly regular: string;
-  readonly medium: string;
-  readonly bold: string;
-  readonly display: string;
-  readonly displayMedium: string;
-  readonly mono: string;
-  readonly monoBold: string;
-}
-
-export type MobileFontId = "system" | "dm-sans";
-export type MobileMonoFontId = "system" | "meslo";
+export type MobileFontId = "inter" | "system" | "monospace";
+export type MobileMonoFontId = "jetbrains-mono" | "system" | "meslo";
 
 export interface MobileFontFamilies {
   readonly regular: string;
@@ -29,72 +9,86 @@ export interface MobileFontFamilies {
   readonly bold: string;
 }
 
+export interface MobileMonoFontFamilies {
+  readonly regular: string;
+  readonly bold: string;
+}
+
+const MOBILE_FONT_IDS: ReadonlyArray<MobileFontId> = ["inter", "system", "monospace"];
+const MOBILE_MONO_FONT_IDS: ReadonlyArray<MobileMonoFontId> = ["jetbrains-mono", "system", "meslo"];
+
 const SYSTEM_FAMILY = Platform.OS === "ios" ? "System" : "sans-serif";
+const SYSTEM_MONO_FAMILY = Platform.OS === "ios" ? "ui-monospace" : "monospace";
 
 // A system family has one name for every weight, so text picks its weight with fontWeight;
 // MesloLGS NF does too (app.config.ts maps its weights). Keep bundled names aligned with app.config.ts.
-// Tech Moca replaces DM Sans with Inter as the bundled UI typeface while preserving the preference key.
 export const MOBILE_FONT_FAMILIES: Readonly<Record<MobileFontId, MobileFontFamilies>> = {
+  inter: { regular: "Inter-Regular", medium: "Inter-Medium", bold: "Inter-Bold" },
   system: { regular: SYSTEM_FAMILY, medium: SYSTEM_FAMILY, bold: SYSTEM_FAMILY },
-  "dm-sans": {
-    regular: FONT_FAMILIES.regular,
-    medium: FONT_FAMILIES.medium,
-    bold: FONT_FAMILIES.bold,
-  },
+  monospace: { regular: SYSTEM_MONO_FAMILY, medium: SYSTEM_MONO_FAMILY, bold: SYSTEM_MONO_FAMILY },
 };
 
-export const MOBILE_MONO_FONT_FAMILIES: Readonly<Record<MobileMonoFontId, string>> = {
-  system: FONT_FAMILIES.mono,
-  meslo: "MesloLGS-NF-Regular",
-};
+export const MOBILE_MONO_FONT_FAMILIES: Readonly<Record<MobileMonoFontId, MobileMonoFontFamilies>> =
+  {
+    "jetbrains-mono": { regular: "JetBrainsMono-Regular", bold: "JetBrainsMono-Bold" },
+    system: { regular: SYSTEM_MONO_FAMILY, bold: SYSTEM_MONO_FAMILY },
+    meslo: { regular: "MesloLGS-NF-Regular", bold: "MesloLGS-NF-Regular" },
+  };
 
-export const DEFAULT_MOBILE_FONT_ID: MobileFontId = "dm-sans";
-export const DEFAULT_MOBILE_MONO_FONT_ID: MobileMonoFontId = "system";
+const DISPLAY_FONT_FAMILIES = {
+  regular: "SairaCondensed-Light",
+  medium: "SairaCondensed-Medium",
+} as const;
+
+export const DEFAULT_MOBILE_FONT_ID: MobileFontId = "inter";
+export const DEFAULT_MOBILE_MONO_FONT_ID: MobileMonoFontId = "jetbrains-mono";
+
+function isMobileFontId(value: unknown): value is MobileFontId {
+  return MOBILE_FONT_IDS.some((id) => id === value);
+}
+
+function isMobileMonoFontId(value: unknown): value is MobileMonoFontId {
+  return MOBILE_MONO_FONT_IDS.some((id) => id === value);
+}
 
 export function resolveMobileFontId(value: unknown): MobileFontId {
-  return value === "system" || value === "dm-sans" ? value : DEFAULT_MOBILE_FONT_ID;
+  return isMobileFontId(value) ? value : DEFAULT_MOBILE_FONT_ID;
 }
 
 export function resolveMobileMonoFontId(value: unknown): MobileMonoFontId {
-  return value === "system" || value === "meslo" ? value : DEFAULT_MOBILE_MONO_FONT_ID;
+  return isMobileMonoFontId(value) ? value : DEFAULT_MOBILE_MONO_FONT_ID;
 }
 
-export function resolveFontFamilies(
-  useMonospaceFont: boolean,
-  platformOS?: string,
-): ResolvedFontFamilies {
-  if (!useMonospaceFont) return FONT_FAMILIES;
-  if (platformOS === "ios") {
-    return {
-      ...FONT_FAMILIES,
-      regular: "Menlo",
-      medium: "Menlo",
-      bold: "Menlo-Bold",
-    };
-  }
-  return {
-    ...FONT_FAMILIES,
-    regular: "monospace",
-    medium: "monospace",
-    bold: "monospace",
-  };
+/**
+ * Reads a persisted font choice, carrying over the two earlier shapes: "dm-sans" (no longer
+ * bundled; Inter replaced it) and the boolean "Use monospace font" switch the picker replaced.
+ */
+export function parseStoredMobileFontId(
+  fontId: unknown,
+  legacyUseMonospaceFont: unknown,
+): MobileFontId | undefined {
+  if (isMobileFontId(fontId)) return fontId;
+  if (fontId === "dm-sans") return "inter";
+  return legacyUseMonospaceFont === true ? "monospace" : undefined;
+}
+
+export function parseStoredMobileMonoFontId(monoFontId: unknown): MobileMonoFontId | undefined {
+  return isMobileMonoFontId(monoFontId) ? monoFontId : undefined;
 }
 
 export function resolveFontFamilyVariables(
   fontId: MobileFontId,
   monoFontId: MobileMonoFontId,
-  useMonospaceFont = false,
-  platformOS: string = Platform.OS,
 ): Record<string, string> {
   const families = MOBILE_FONT_FAMILIES[fontId];
-  const mono = platformOS === "ios" ? "ui-monospace" : "monospace";
+  const monoFamilies = MOBILE_MONO_FONT_FAMILIES[monoFontId];
   return {
-    "--font-sans": useMonospaceFont ? mono : families.regular,
-    "--font-medium": useMonospaceFont ? mono : families.medium,
-    "--font-bold": useMonospaceFont ? mono : families.bold,
-    "--font-display": FONT_FAMILIES.display,
-    "--font-display-medium": FONT_FAMILIES.displayMedium,
-    "--font-mono": MOBILE_MONO_FONT_FAMILIES[monoFontId],
-    "--font-mono-bold": FONT_FAMILIES.monoBold,
+    "--font-sans": families.regular,
+    "--font-medium": families.medium,
+    "--font-bold": families.bold,
+    "--font-display": DISPLAY_FONT_FAMILIES.regular,
+    "--font-display-medium": DISPLAY_FONT_FAMILIES.medium,
+    "--font-mono": monoFamilies.regular,
+    "--font-mono-bold": monoFamilies.bold,
   };
 }

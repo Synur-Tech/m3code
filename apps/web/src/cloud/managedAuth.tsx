@@ -17,24 +17,30 @@ export function activateManagedRelayAuthentication(
   });
 }
 
+const SIGNED_OUT_CLOUD_AUTH = {
+  isLoaded: true as const,
+  isSignedIn: false as const,
+  userId: null as string | null,
+  getToken: async (_options?: unknown): Promise<string | null> => null,
+};
+
+const SIGNED_OUT_CLOUD_CLIENT = {
+  status: "ready" as const,
+  session: null,
+  openSignIn: (_props?: unknown) => {},
+  signOut: async (_options?: unknown) => {},
+  openUserProfile: (_props?: unknown) => {},
+};
+
 /** Clerk has been removed from this fork; cloud auth is permanently signed out. */
+// oxlint-disable-next-line t3code/no-hookless-use-function -- Clerk removed; static stub preserves hook API and reference stability.
 export function useCloudAuth(_options?: { readonly treatPendingAsSignedOut?: boolean }) {
-  return {
-    isLoaded: true as const,
-    isSignedIn: false as const,
-    userId: null as string | null,
-    getToken: async (_options?: unknown): Promise<string | null> => null,
-  };
+  return SIGNED_OUT_CLOUD_AUTH;
 }
 
+// oxlint-disable-next-line t3code/no-hookless-use-function -- Clerk removed; static stub preserves hook API and reference stability.
 export function useCloudClient() {
-  return {
-    status: "ready" as const,
-    session: null,
-    openSignIn: (_props?: unknown) => {},
-    signOut: async (_options?: unknown) => {},
-    openUserProfile: (_props?: unknown) => {},
-  };
+  return SIGNED_OUT_CLOUD_CLIENT;
 }
 
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {

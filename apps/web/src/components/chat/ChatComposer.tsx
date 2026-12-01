@@ -2821,8 +2821,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       />
     </RuntimeModeLimitsTargetContext>
   );
-  // An open question owns the space above the composer. Only a machine problem,
-  // which is why an answer could not go through, stays beside it.
   const replyTo = composerDraft?.replyTo ?? null;
   // A send waits for compressing images, so they count as attached.
   const holdsNoAttachedContext =

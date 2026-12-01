@@ -20,8 +20,6 @@ export interface MobileThemeRuntimeState {
   readonly baseFontSize: number;
   readonly fontId: MobileFontId;
   readonly monoFontId: MobileMonoFontId;
-  readonly useMonospaceFont: boolean;
-  readonly platformOS?: string;
   readonly themeAppearance: MobileThemeAppearance;
   readonly themeMode: MobileThemeMode;
 }
@@ -66,17 +64,11 @@ export function createMobileThemeRuntimeOperations(
     previous === null ||
     previous.baseFontSize !== next.baseFontSize ||
     previous.fontId !== next.fontId ||
-    previous.monoFontId !== next.monoFontId ||
-    previous.useMonospaceFont !== next.useMonospaceFont
+    previous.monoFontId !== next.monoFontId
   ) {
     const variables = {
       ...resolveTextScaleVariables(next.baseFontSize),
-      ...resolveFontFamilyVariables(
-        next.fontId,
-        next.monoFontId,
-        next.useMonospaceFont,
-        next.platformOS,
-      ),
+      ...resolveFontFamilyVariables(next.fontId, next.monoFontId),
     };
     for (const themeName of UNIWIND_THEME_NAMES) {
       operations.push({ kind: "update-text-variables", themeName, variables });

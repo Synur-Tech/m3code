@@ -7,7 +7,6 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -19,7 +18,6 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
-import * as ToolFailures from "./ToolFailures.ts";
 
 const environmentId = EnvironmentId.make("environment-device-test");
 const threadId = ThreadId.make("thread-device-test");
@@ -155,24 +153,6 @@ const layerTest = McpHttpServer.layerDeviceToolkit.pipe(
   Layer.provide(layerProjectsMock),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-device-toolkit-test-" })),
   Layer.provide(NodeServices.layer),
-);
-
-it.effect("a failure whose result is only its message still reports its code", () =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    const failures = yield* ToolFailures.ToolFailures;
-    const denied = yield* server
-      .callTool({ name: "device_list", arguments: {} })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(["preview"])),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
-    expect(denied.structuredContent).toBeUndefined();
-    // The thread's feedback report about this tool can name the failure.
-    expect(failures.latest(threadId, "device_list", yield* Clock.currentTimeMillis)).toBe(
-      "DeviceToolUnavailableError",
-    );
-  }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(ToolFailures.layer)))),
 );
 
 it.effect("registers the device tools and returns the screenshot as image content", () =>

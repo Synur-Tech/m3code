@@ -20,7 +20,6 @@ import {
 import {
   MOBILE_FONT_FAMILIES,
   MOBILE_MONO_FONT_FAMILIES,
-  resolveFontFamilies,
   resolveMobileFontId,
   resolveMobileMonoFontId,
   type MobileFontFamilies,
@@ -87,7 +86,6 @@ interface AppearancePreferencesContextValue {
   readonly setTerminalFontSize: (value: number | null) => void;
   readonly setCodeFontSize: (value: number | null) => void;
   readonly setCodeWordBreak: (value: boolean) => void;
-  readonly setUseMonospaceFont: (value: boolean) => void;
   readonly mathRenderingEnabled: boolean;
   readonly setMathRenderingEnabled: (value: boolean) => void;
 }
@@ -149,8 +147,6 @@ function runtimeStateFor(stored: Preferences | null): MobileThemeRuntimeState {
     baseFontSize: appearance.baseFontSize,
     fontId: resolveMobileFontId(stored?.fontId),
     monoFontId: resolveMobileMonoFontId(stored?.monoFontId),
-    useMonospaceFont: appearance.useMonospaceFont,
-    platformOS: Platform.OS,
     themeMode: normalizeMobileThemeMode(stored?.themeMode),
     themeAppearance: resolveThemeAppearance(stored),
   };
@@ -164,7 +160,6 @@ const themeRuntimeStateAtom = Atom.make((get) =>
       left.baseFontSize === right.baseFontSize &&
       left.fontId === right.fontId &&
       left.monoFontId === right.monoFontId &&
-      left.useMonospaceFont === right.useMonospaceFont &&
       left.themeMode === right.themeMode &&
       left.themeAppearance === right.themeAppearance,
   ),
@@ -243,8 +238,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   );
   const themeVariables = themeVariablesByAppearance[themeAppearance];
   const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
-  const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize, useMonospaceFont } =
-    preferences;
+  const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize } = preferences;
   const appearance = useMemo(
     () =>
       resolveAppearance({
@@ -252,9 +246,8 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
         codeFontSize,
         codeWordBreak,
         terminalFontSize,
-        useMonospaceFont,
       }),
-    [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize, useMonospaceFont],
+    [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize],
   );
   const isReady = AsyncResult.isSuccess(preferencesResult);
   const updatePreferences = (patch: Partial<Preferences>) => {
@@ -314,11 +307,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   };
 
   const fontId = resolveMobileFontId(storedPreferences?.fontId);
-  const fontFamilies = useMemo(
-    () =>
-      useMonospaceFont ? resolveFontFamilies(true, Platform.OS) : MOBILE_FONT_FAMILIES[fontId],
-    [fontId, useMonospaceFont],
-  );
+  const fontFamilies = MOBILE_FONT_FAMILIES[fontId];
   const setFontId = (value: MobileFontId) => {
     applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
     updatePreferences({ fontId: value });
@@ -340,11 +329,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
 
   const setCodeWordBreak = (value: boolean) => {
     updatePreferences({ codeWordBreak: value });
-  };
-
-  const setUseMonospaceFont = (value: boolean) => {
-    applyThemeRuntime({ ...currentRuntimeState(), useMonospaceFont: value });
-    updatePreferences({ useMonospaceFont: value });
   };
 
   const mathRenderingEnabled = storedPreferences?.mathRenderingEnabled === true;
@@ -374,12 +358,11 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       fontFamilies,
       setFontId,
       monoFontId,
-      monoFontFamily: MOBILE_MONO_FONT_FAMILIES[monoFontId],
+      monoFontFamily: MOBILE_MONO_FONT_FAMILIES[monoFontId].regular,
       setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
-      setUseMonospaceFont,
       mathRenderingEnabled,
       setMathRenderingEnabled,
     }),
@@ -408,7 +391,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
-      setUseMonospaceFont,
       mathRenderingEnabled,
       setMathRenderingEnabled,
     ],

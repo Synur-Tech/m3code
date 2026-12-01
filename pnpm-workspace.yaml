@@ -339,7 +339,6 @@ minimumReleaseAgeExclude:
   - "@effect/tsgo-win32-x64@0.67.1"
   - "@effect/tsgo@0.67.1"
   - "@anthropic-ai/claude-agent-sdk@0.3.321"
-  - "@legendapp/list@3.7.3"
   - "@pierre/diffs@1.7.0-beta.4"
   - "@pierre/highlights@0.5.0"
   - "@cursor/sdk-darwin-arm64@1.5.2"

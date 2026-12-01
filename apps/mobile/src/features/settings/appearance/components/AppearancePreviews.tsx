@@ -13,25 +13,20 @@ export function AppearancePreviewSeparator() {
   return <View className="h-px bg-separator" />;
 }
 
-export function TextAppearancePreview(props: {
-  readonly fontSize: number;
-  readonly useMonospaceFont?: boolean;
-}) {
-  const { monoFontFamily } = useAppearancePreferences();
+export function TextAppearancePreview(props: { readonly fontSize: number }) {
   const sizes = resolveMarkdownFontSizes(props.fontSize);
-  const fontFamily = props.useMonospaceFont ? monoFontFamily : undefined;
 
   return (
     <View className="gap-1 p-4">
       <Text
         className="text-foreground"
-        style={{ fontFamily, fontSize: sizes.m, lineHeight: sizes.bodyLineHeight }}
+        style={{ fontSize: sizes.m, lineHeight: sizes.bodyLineHeight }}
       >
         <T>The quick brown fox jumps over the lazy dog.</T>
       </Text>
       <Text
         className="text-foreground-muted"
-        style={{ fontFamily, fontSize: sizes.s, lineHeight: Math.round(sizes.s * 1.4) }}
+        style={{ fontSize: sizes.s, lineHeight: Math.round(sizes.s * 1.4) }}
       >
         <T>Messages, labels, and headings scale with this size.</T>
       </Text>

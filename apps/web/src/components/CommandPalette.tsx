@@ -57,9 +57,7 @@ import {
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
-  type ScopedProjectRef,
 } from "@t3tools/contracts";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
@@ -104,13 +102,12 @@ import {
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useOpenAddedProject } from "../hooks/useOpenAddedProject";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { copyThreadReference } from "../lib/copyThreadReference";
-import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
   restoreWorkspaceFocusFromPalette,
@@ -307,7 +304,6 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
-const latestDraftProjectOpen = new Map<DraftId, symbol>();
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
 function openIntentView(
@@ -598,68 +594,8 @@ function OpenCommandPaletteDialog(props: {
   const [addProjectDraftId] = useState(() =>
     props.openIntent?.kind === "add-project" ? (props.openIntent.draftId ?? null) : null,
   );
-  const captureProjectOpen = () => {
-    const draftId = addProjectDraftId;
-    const request = Symbol();
-    if (draftId !== null) latestDraftProjectOpen.set(draftId, request);
-    let draftProjectChanged = false;
-    const assignment =
-      draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
-    // A draft can move away and back before this project is ready.
-    const unsubscribe =
-      draftId === null
-        ? undefined
-        : useComposerDraftStore.subscribe((state) => {
-            const draft = state.getDraftSession(draftId);
-            draftProjectChanged ||=
-              draft?.environmentId !== assignment?.environmentId ||
-              draft?.projectId !== assignment?.projectId;
-          });
-    return {
-      pathname: router.latestLocation.pathname,
-      isCurrent: () =>
-        !draftProjectChanged &&
-        (draftId === null || latestDraftProjectOpen.get(draftId) === request),
-      [Symbol.dispose]: () => {
-        unsubscribe?.();
-        if (draftId !== null && latestDraftProjectOpen.get(draftId) === request) {
-          latestDraftProjectOpen.delete(draftId);
-        }
-      },
-    };
-  };
-  const moveDraftToAddedProject = async (
-    project: EnvironmentProject,
-    pathnameAtSubmit: string,
-  ): Promise<boolean> => {
-    if (addProjectDraftId === null || !moveDraftToProject(addProjectDraftId, project)) {
-      return false;
-    }
-    if (router.latestLocation.pathname === pathnameAtSubmit) {
-      await navigate({ to: "/draft/$draftId", params: { draftId: addProjectDraftId } });
-    }
-    return true;
-  };
-  const openSyncedProject = async (
-    projectRef: ScopedProjectRef,
-    project: EnvironmentProject | null,
-    projectOpen: ReturnType<typeof captureProjectOpen>,
-  ): Promise<void> => {
-    if (!projectOpen.isCurrent()) return;
-    if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
-    if (router.latestLocation.pathname === projectOpen.pathname) {
-      await handleNewThread(projectRef);
-    }
-  };
-  const openAddedProject = async (
-    projectRef: ScopedProjectRef,
-    projectOpen: ReturnType<typeof captureProjectOpen>,
-  ): Promise<void> => {
-    // A moved draft is keyed from the project record, so wait for it to reach this client.
-    const project =
-      addProjectDraftId === null ? null : await waitForProject(projectRef, 3_000).catch(() => null);
-    await openSyncedProject(projectRef, project, projectOpen);
-  };
+  const { captureProjectOpen, moveDraftToAddedProject, openSyncedProject, openAddedProject } =
+    useOpenAddedProject(addProjectDraftId);
   const createNewProject = useNewProject();
   const cloneLookupGeneration = useRef(0);
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
@@ -1740,7 +1676,7 @@ function OpenCommandPaletteDialog(props: {
     title: gt("Add project"),
     icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      openAddProjectDialog();
+      openAddProjectDialog(addProjectDraftId);
     },
   };
   const cloneProjectAction: CommandPaletteActionItem = {

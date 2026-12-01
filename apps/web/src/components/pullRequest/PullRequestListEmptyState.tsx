@@ -88,7 +88,7 @@ export function PullRequestListEmptyState({
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button size="sm" onClick={openAddProjectDialog}>
+          <Button size="sm" onClick={() => openAddProjectDialog()}>
             <PlusIcon className="size-3.5" />
             <T>Add project</T>
           </Button>
