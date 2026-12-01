@@ -217,7 +217,7 @@ export const layerSettingsWatcher = (
                 if (sanitizeProviderEnvironment !== current.sanitizeProviderEnvironment) {
                   sanitizeProviderEnvironment = current.sanitizeProviderEnvironment;
                   yield* mutator.rebuild(
-                    Object.keys(configMap) as ReadonlyArray<ProviderInstanceId>,
+                    Object.keys(configMap).map((instanceId) => ProviderInstanceId.make(instanceId)),
                   );
                 }
                 // Reconcile leaves instances parked on an unreadable secret alone,

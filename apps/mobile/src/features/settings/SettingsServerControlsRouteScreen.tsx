@@ -6,8 +6,8 @@ import { SettingsRow } from "./components/SettingsRow";
 import {
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
-  requiredScopesForServerSettingsPatch,
   type EnvironmentId,
+  requiredScopesForServerSettingsPatch,
 } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";

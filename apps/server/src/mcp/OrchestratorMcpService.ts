@@ -2464,7 +2464,6 @@ const make = Effect.gen(function* () {
         .slice(0, 80)
         .replace(/[\uD800-\uDBFF]$/, "");
       const title = input.title ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
-      const currentSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       // Scope the idempotency key by provider session so two callers
       // reusing the same clientRequestId cannot collide on one task row.
       const commandId =
@@ -2475,6 +2474,7 @@ const make = Effect.gen(function* () {
               requestKey: input.clientRequestId,
               operation: "schedule-task",
             });
+      const currentSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,

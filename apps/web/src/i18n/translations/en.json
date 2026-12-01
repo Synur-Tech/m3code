@@ -3281,10 +3281,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3296,10 +3293,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -10475,6 +10469,16 @@
   "f9b912a818bd869d": "Reset add project base directory to default",
   "6fc9e5e722cf3c73": "Clones go to github.com/owner/repo under the folder above, like ghq.",
   "bee548d674abd0d2": "Reset clone into host folders to default",
+  "60c13a47d390d7f6": "Security & isolation",
+  "59d5f1b6869098da": "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
+  "c7424b79bf55c569": "Reset agent scheduled task auto-enable to default",
+  "ac7b3439fed0ff39": "Auto-enable agent-scheduled tasks",
+  "e93355b50a3fd6e2": "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
+  "4e2d8298e1c6ebd8": "Reset out-of-workspace file reads to default",
+  "114dc494e83c2dd3": "Allow reading files outside workspaces",
+  "e3030f03bf3b234c": "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
+  "21a582cc42a710d7": "Reset provider environment sanitization to default",
+  "bd2ff36a0b067c4e": "Sanitize provider environment",
   "ef27c4211844aef9": "Snooze",
   "4df30d44eb0b0728": "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
   "0769f91ca46e3003": "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
@@ -10490,6 +10494,9 @@
   "08fcdecfd4fd11ec": "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
   "6c72064a8b709f24": "Reset text generation model to default",
   "6560b4e16da91b06": "Text generation model not saved",
+  "f90e37b98363f617": "Where background writing goes when its model cannot run. Local models only never sends it to a cloud provider you did not choose.",
+  "aa82206d3f6f721f": "Reset text generation fallback",
+  "80cc4abd44df3833": "Fallback",
   "9aa7262bf9fbe4ad": "The selected targets use different streaming modes.",
   "6d906218686b3dd9": "Reset response streaming to default",
   "e48e93f44d89ea86": "Updates",
@@ -10766,6 +10773,9 @@
   "a4946fb2bb1e9537": "fallback agent provider out of usage new threads",
   "3785db86873e6d44": "default thread environment new threads machine server host",
   "a5965c45cbba81b3": "new thread default runtime mode supervised approvals auto accept edits full access",
+  "04c78be5716bd56d": "security isolation scheduled task mcp approval auto enable",
+  "98e8d7fad876b02f": "security isolation workspace filesystem read host paths ssh",
+  "dc3e8a21ea258f49": "security isolation secrets env process.env aws github token",
   "9dc52895a2561e0a": "Color scheme",
   "a4db56afef75963c": "appearance light dark system mode",
   "d7bccc302862b538": "Themes",
@@ -10875,6 +10885,8 @@
   "a26bd55959bfa3d3": "ask before thread chat history",
   "de504407a9dfe3bd": "confirmation desktop app exit direct hold double click press twice",
   "a8a6da6439b8333e": "generated thread titles source control content default provider",
+  "907bf183c139e405": "Text generation fallback",
+  "0b392ceecc4e4497": "local models only cloud privacy background writing titles commit messages",
   "0c5fc3b5e41e1956": "generated thread titles prompt custom style naming rename regenerate",
   "a83570bcb45d8fa1": "about check for updates download install upgrade release",
   "d65bdf6748801734": "release channel stable latest nightly prerelease",
@@ -10898,6 +10910,8 @@
   "dd95128501e22145": "Capture flash",
   "9f5280c955132ee1": "Capture animations",
   "4780c6013287de5d": "agents cli local models self-hosted ollama lm studio llama.cpp vllm sglang pi codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
+  "fd8e3c3a97ea4c77": "Inference servers",
+  "36a61dc515dad997": "local models self-hosted model server gpu ollama lm studio llama.cpp vllm sglang openai compatible base url api key context window concurrency load queue",
   "ad371af21e5b4b01": "Usage providers",
   "9d9d31a4f3d5ff69": "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
   "d65fa0946585b245": "Text generators",
@@ -12939,99 +12953,5 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide",
-  "7a61689a0b789db0": [
-    "Premier · up to ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " tunnels"
-  ],
-  "eadafc8408e122aa": [
-    "Pro · up to ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " tunnels.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Upgrade on T3 Chat"
-    },
-    " ",
-    "to Premier for ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    },
-    "."
-  ],
-  "b50f44cd6c5c9bfa": [
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Upgrade on T3 Chat"
-    },
-    " ",
-    "for more tunnels"
-  ],
-  "ac298836b1483a1a": [
-    "Confirm on",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "t3.chat"
-    },
-    ", then select Refresh."
-  ],
-  "5f7f976fec024153": [
-    "“",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "” will be removed from this account."
-  ],
-  "d84d09b4818c50b7": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "/",
-        {
-          "i": 3,
-          "k": "_gt_value_3",
-          "v": "v"
-        }
-      ]
-    },
-    " ",
-    "checks"
-  ],
-  "60c13a47d390d7f6": "Security & isolation",
-  "59d5f1b6869098da": "Allow agents to create enabled scheduled tasks automatically. When off, agent-created tasks start disabled until you enable them.",
-  "c7424b79bf55c569": "Reset agent scheduled task auto-enable to default",
-  "ac7b3439fed0ff39": "Auto-enable agent-scheduled tasks",
-  "e93355b50a3fd6e2": "Allow reading absolute and home-directory paths outside workspace roots. When off, file reads stay inside the workspace.",
-  "4e2d8298e1c6ebd8": "Reset out-of-workspace file reads to default",
-  "114dc494e83c2dd3": "Allow reading files outside workspaces",
-  "e3030f03bf3b234c": "Strip ambient host secrets (such as AWS keys, GitHub tokens, and T3 auth tokens) before launching provider CLIs. Explicit provider settings still pass through.",
-  "21a582cc42a710d7": "Reset provider environment sanitization to default",
-  "bd2ff36a0b067c4e": "Sanitize provider environment",
-  "04c78be5716bd56d": "security isolation scheduled task mcp approval auto enable",
-  "98e8d7fad876b02f": "security isolation workspace filesystem read host paths ssh",
-  "dc3e8a21ea258f49": "security isolation secrets env process.env aws github token"
+  "9e91e9a77b664e4e": "Could not start a review guide"
 }

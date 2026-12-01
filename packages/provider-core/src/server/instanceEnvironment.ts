@@ -122,8 +122,6 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   baseEnv: NodeJS.ProcessEnv = process.env,
   options?: { readonly sanitize?: boolean; readonly preserveAws?: boolean },
 ) {
-  // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
   const host = yield* Effect.serviceOption(ProviderHost);
   const sanitize =
     options?.sanitize ??
@@ -134,6 +132,8 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
         )
       : true);
 
+  // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
+  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
   const initialEnv = sanitize
     ? sanitizeHostEnvironment(hostEnv, {
         preserveAws: options?.preserveAws ?? false,

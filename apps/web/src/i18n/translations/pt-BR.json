@@ -3279,10 +3279,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ],
+      "c": [" ", "no computador que abriu esta página"],
       "i": 2,
       "t": "span"
     }
@@ -3294,10 +3291,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ],
+      "c": [" ", "· quem executar recebe este acesso"],
       "i": 2,
       "t": "span"
     }
@@ -10465,6 +10459,16 @@
   "f9b912a818bd869d": "Redefinir o diretório base para adicionar projetos para o padrão",
   "6fc9e5e722cf3c73": "Os clones vão para github.com/owner/repo dentro da pasta acima, como no ghq.",
   "bee548d674abd0d2": "Redefinir a clonagem em pastas por host para o padrão",
+  "60c13a47d390d7f6": "Segurança e isolamento",
+  "59d5f1b6869098da": "Permitir que agentes criem tarefas agendadas já ativadas. Quando desativado, tarefas criadas por agentes começam desativadas até você ativá-las.",
+  "c7424b79bf55c569": "Redefinir ativação automática de tarefas agendadas para o padrão",
+  "ac7b3439fed0ff39": "Ativar automaticamente tarefas agendadas por agentes",
+  "e93355b50a3fd6e2": "Permitir leitura de caminhos absolutos e do diretório inicial fora das raízes do workspace. Quando desativado, leituras permanecem no workspace.",
+  "4e2d8298e1c6ebd8": "Redefinir leitura fora dos workspaces para o padrão",
+  "114dc494e83c2dd3": "Permitir leitura de arquivos fora dos workspaces",
+  "e3030f03bf3b234c": "Remover segredos de ambiente do host (como chaves AWS, tokens do GitHub e tokens de autenticação T3) antes de iniciar CLIs de provedores. Configurações explícitas do provedor continuam sendo passadas.",
+  "21a582cc42a710d7": "Redefinir sanitização do ambiente do provedor para o padrão",
+  "bd2ff36a0b067c4e": "Sanitizar ambiente do provedor",
   "ef27c4211844aef9": "Adiar",
   "4df30d44eb0b0728": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
   "0769f91ca46e3003": "Adia as threads até os limites de uso delas serem redefinidos. Ative a retomada automática para continuar o agente após a redefinição.",
@@ -10480,6 +10484,9 @@
   "08fcdecfd4fd11ec": "Para títulos de threads e outros textos gerados. O controle de versão tem uma configuração própria. Os geradores de texto de Provedores também aparecem aqui.",
   "6c72064a8b709f24": "Redefinir o modelo de geração de texto para o padrão",
   "6560b4e16da91b06": "Modelo de geração de texto não salvo",
+  "f90e37b98363f617": "Para onde vai a escrita em segundo plano quando o modelo dela não pode rodar. Somente modelos locais nunca a envia para um provedor de nuvem que você não escolheu.",
+  "aa82206d3f6f721f": "Redefinir o fallback de geração de texto",
+  "80cc4abd44df3833": "Fallback",
   "9aa7262bf9fbe4ad": "Os destinos selecionados usam modos de streaming diferentes.",
   "6d906218686b3dd9": "Redefinir o streaming de respostas para o padrão",
   "e48e93f44d89ea86": "Atualizações",
@@ -10756,6 +10763,9 @@
   "a4946fb2bb1e9537": "agente alternativo provedor limite de uso novas threads",
   "3785db86873e6d44": "ambiente padrão de tópicos novos tópicos máquina servidor host",
   "a5965c45cbba81b3": "nova thread modo de execução padrão supervisionado aprovações aceitar edições automaticamente acesso total",
+  "04c78be5716bd56d": "seguranca isolamento tarefa agendada mcp aprovacao ativar automaticamente",
+  "98e8d7fad876b02f": "seguranca isolamento workspace sistema de arquivos leitura caminhos host ssh",
+  "dc3e8a21ea258f49": "seguranca isolamento segredos env process.env aws github token",
   "9dc52895a2561e0a": "Esquema de cores",
   "a4db56afef75963c": "aparência clara escura sistema modo",
   "d7bccc302862b538": "Temas",
@@ -10865,6 +10875,8 @@
   "a26bd55959bfa3d3": "perguntar antes thread histórico do chat",
   "de504407a9dfe3bd": "confirmação app desktop sair imediato manter pressionado clique duplo pressionar duas vezes",
   "a8a6da6439b8333e": "títulos gerados de threads controle de versão conteúdo provedor padrão",
+  "907bf183c139e405": "Fallback de geração de texto",
+  "0b392ceecc4e4497": "somente modelos locais nuvem privacidade escrita em segundo plano títulos mensagens de commit",
   "0c5fc3b5e41e1956": "títulos gerados de threads prompt estilo personalizado nomenclatura renomear gerar novamente",
   "a83570bcb45d8fa1": "sobre verificar atualizações baixar instalar atualizar versão",
   "d65bdf6748801734": "canal de versões estável latest nightly pré-lançamento",
@@ -10888,6 +10900,8 @@
   "dd95128501e22145": "Flash de captura",
   "9f5280c955132ee1": "Animações de captura",
   "4780c6013287de5d": "agents cli local models self-hosted ollama lm studio llama.cpp vllm sglang pi codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
+  "fd8e3c3a97ea4c77": "Servidores de inferência",
+  "36a61dc515dad997": "modelos locais auto-hospedados servidor de modelos gpu ollama lm studio llama.cpp vllm sglang compatível com openai url base chave de api janela de contexto concorrência carga fila",
   "ad371af21e5b4b01": "Provedores de uso",
   "9d9d31a4f3d5ff69": "fontes de uso CLIProxyAPI proxy de CLI hub cota assinatura limites chave de gerenciamento adicionar remover",
   "d65fa0946585b245": "Geradores de texto",
@@ -12930,99 +12944,5 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
-  "7a61689a0b789db0": [
-    "Premier · até ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " túneis"
-  ],
-  "eadafc8408e122aa": [
-    "Pro · até ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " túneis.",
-    " ",
-    {
-      "c": "Faça upgrade no T3 Chat",
-      "i": 2,
-      "t": "a"
-    },
-    " ",
-    "para o Premier e tenha ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    },
-    "."
-  ],
-  "b50f44cd6c5c9bfa": [
-    {
-      "c": "Faça upgrade no T3 Chat",
-      "i": 1,
-      "t": "a"
-    },
-    " ",
-    "para ter mais túneis"
-  ],
-  "ac298836b1483a1a": [
-    "Confirme no",
-    " ",
-    {
-      "c": "t3.chat",
-      "i": 1,
-      "t": "a"
-    },
-    " e selecione Atualizar."
-  ],
-  "5f7f976fec024153": [
-    "“",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "” será removido desta conta."
-  ],
-  "d84d09b4818c50b7": [
-    {
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "/",
-        {
-          "i": 3,
-          "k": "_gt_value_3",
-          "v": "v"
-        }
-      ],
-      "i": 1,
-      "t": "span"
-    },
-    " ",
-    "verificações"
-  ],
-  "60c13a47d390d7f6": "Segurança e isolamento",
-  "59d5f1b6869098da": "Permitir que agentes criem tarefas agendadas já ativadas. Quando desativado, tarefas criadas por agentes começam desativadas até você ativá-las.",
-  "c7424b79bf55c569": "Redefinir ativação automática de tarefas agendadas para o padrão",
-  "ac7b3439fed0ff39": "Ativar automaticamente tarefas agendadas por agentes",
-  "e93355b50a3fd6e2": "Permitir leitura de caminhos absolutos e do diretório inicial fora das raízes do workspace. Quando desativado, leituras permanecem no workspace.",
-  "4e2d8298e1c6ebd8": "Redefinir leitura fora dos workspaces para o padrão",
-  "114dc494e83c2dd3": "Permitir leitura de arquivos fora dos workspaces",
-  "e3030f03bf3b234c": "Remover segredos de ambiente do host (como chaves AWS, tokens do GitHub e tokens de autenticação T3) antes de iniciar CLIs de provedores. Configurações explícitas do provedor continuam sendo passadas.",
-  "21a582cc42a710d7": "Redefinir sanitização do ambiente do provedor para o padrão",
-  "bd2ff36a0b067c4e": "Sanitizar ambiente do provedor",
-  "04c78be5716bd56d": "seguranca isolamento tarefa agendada mcp aprovacao ativar automaticamente",
-  "98e8d7fad876b02f": "seguranca isolamento workspace sistema de arquivos leitura caminhos host ssh",
-  "dc3e8a21ea258f49": "seguranca isolamento segredos env process.env aws github token"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
 }

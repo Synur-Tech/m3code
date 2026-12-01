@@ -12,7 +12,8 @@ import {
   M3_PLUGIN_BRIDGE_VERSION,
 } from "./bridgeProtocol.ts";
 import { validatePluginManifest } from "./manifest.ts";
-import { PluginHostManager } from "./server/PluginHostManager.ts";
+import { handleM3PluginHttpRequest } from "./server/httpHandler.ts";
+import { buildSidecarEnvironment, PluginHostManager } from "./server/PluginHostManager.ts";
 
 describe("m3/plugin-host", () => {
   it("validates static and sidecar plugin.json manifests and rejects path traversal", () => {
@@ -80,9 +81,42 @@ describe("m3/plugin-host", () => {
     assert.deepStrictEqual(res.result, { threadId: "t1" });
   });
 
+  it("gives sidecars a minimal environment plus the manifest's env, never host secrets", () => {
+    const env = buildSidecarEnvironment(
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/dev",
+        LC_ALL: "en_US.UTF-8",
+        GITHUB_TOKEN: "ghp_host",
+        AWS_SECRET_ACCESS_KEY: "aws_host",
+        AWS_PROFILE: "prod",
+        T3CODE_AUTH_TOKEN: "t3_host",
+        T3CODE_HOME: "/home/dev/.t3",
+        OPENAI_API_KEY: "sk_host",
+      },
+      {
+        pluginId: "demo",
+        declaredEnv: { VIKUNJA_URL: "http://localhost:3456" },
+        port: 4321,
+        rootDir: "/plugins/demo",
+      },
+    );
+    assert.deepStrictEqual(env, {
+      PATH: "/usr/bin",
+      HOME: "/home/dev",
+      LC_ALL: "en_US.UTF-8",
+      VIKUNJA_URL: "http://localhost:3456",
+      PORT: "4321",
+      M3_PLUGIN_PORT: "4321",
+      M3_PLUGIN_ID: "demo",
+      M3_PLUGIN_DIR: "/plugins/demo",
+    });
+  });
+
   it("discovers static & sidecar plugins in ~/.m3/plugins, spawns sidecar on dynamic port, and blocks path traversal", async () => {
     const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-plugin-host-test-"));
     const manager = new PluginHostManager({ m3HomeDir: tmpDir });
+    const previousGithubToken = process.env.GITHUB_TOKEN;
     try {
       // 1. Static HTML/JS plugin
       const staticDir = NodePath.join(tmpDir, "plugins", "dashboard");
@@ -113,6 +147,7 @@ describe("m3/plugin-host", () => {
             type: "sidecar",
             command: process.execPath,
             args: ["server.mjs"],
+            env: { PLUGIN_GREETING: "hello" },
             healthPath: "/health",
           },
           slots: ["right-panel"],
@@ -125,11 +160,18 @@ describe("m3/plugin-host", () => {
 const port = Number(process.env.M3_PLUGIN_PORT || process.env.PORT);
 http.createServer((req, res) => {
   res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify({ ok: true, pluginId: process.env.M3_PLUGIN_ID, url: req.url }));
+  res.end(JSON.stringify({
+    ok: true,
+    pluginId: process.env.M3_PLUGIN_ID,
+    greeting: process.env.PLUGIN_GREETING,
+    hostSecret: process.env.GITHUB_TOKEN ?? null,
+    url: req.url,
+  }));
 }).listen(port, "127.0.0.1");
 `,
       );
 
+      process.env.GITHUB_TOKEN = "ghp_host_secret";
       const listed = await manager.list();
       assert.strictEqual(listed.plugins.length, 2);
 
@@ -154,9 +196,37 @@ http.createServer((req, res) => {
 
       const healthRes = await fetch(`http://127.0.0.1:${sidecar.sidecarPort}/health`);
       assert.strictEqual(healthRes.status, 200);
-      const body = (await healthRes.json()) as { ok: boolean; pluginId: string };
+      const body = (await healthRes.json()) as {
+        ok: boolean;
+        pluginId: string;
+        greeting: string;
+        hostSecret: string | null;
+      };
       assert.strictEqual(body.ok, true);
       assert.strictEqual(body.pluginId, "sidecar-demo");
+      assert.strictEqual(body.greeting, "hello");
+      assert.isNull(body.hostSecret);
+
+      const servePluginPage = (url: string) =>
+        handleM3PluginHttpRequest(manager, {
+          method: "GET",
+          url,
+          headers: {},
+          readText: async () => "",
+          readBytes: async () => new Uint8Array(0),
+        });
+      for (const url of [
+        "/api/m3-plugins/static/dashboard/index.html",
+        "/api/m3-plugins/sidecar/sidecar-demo/health",
+      ]) {
+        const page = await servePluginPage(url);
+        assert.strictEqual(page.status, 200, url);
+        assert.strictEqual(
+          page.headers["content-security-policy"],
+          "sandbox allow-scripts allow-forms",
+          url,
+        );
+      }
 
       // Disable stops the sidecar cleanly
       const disabled = await manager.setEnabled("sidecar-demo", false);
@@ -164,6 +234,8 @@ http.createServer((req, res) => {
       assert.strictEqual(disabled.status, "disabled");
       assert.isNull(manager.getSidecarPort("sidecar-demo"));
     } finally {
+      if (previousGithubToken === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = previousGithubToken;
       await manager.shutdown();
       await NodeFSP.rm(tmpDir, { recursive: true, force: true });
     }

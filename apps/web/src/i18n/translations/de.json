@@ -3280,10 +3280,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ],
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"],
       "i": 2,
       "t": "span"
     }
@@ -3295,10 +3292,7 @@
       "v": "v"
     },
     {
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ],
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"],
       "i": 2,
       "t": "span"
     }
@@ -10466,6 +10460,16 @@
   "f9b912a818bd869d": "Basisverzeichnis für neue Projekte auf Standard zurücksetzen",
   "6fc9e5e722cf3c73": "Klone landen unter github.com/owner/repo im Ordner oben, wie bei ghq.",
   "bee548d674abd0d2": "In Host-Ordner klonen auf Standard zurücksetzen",
+  "60c13a47d390d7f6": "Sicherheit & Isolation",
+  "59d5f1b6869098da": "Agenten erlauben, automatisch aktivierte geplante Aufgaben zu erstellen. Wenn deaktiviert, starten von Agenten erstellte Aufgaben deaktiviert, bis Sie sie aktivieren.",
+  "c7424b79bf55c569": "Automatische Aktivierung von Agenten-Aufgaben auf Standard zurücksetzen",
+  "ac7b3439fed0ff39": "Von Agenten geplante Aufgaben automatisch aktivieren",
+  "e93355b50a3fd6e2": "Das Lesen absoluter und Home-Verzeichnis-Pfade außerhalb von Workspace-Wurzeln erlauben. Wenn deaktiviert, bleiben Dateilesevorgänge im Workspace.",
+  "4e2d8298e1c6ebd8": "Dateilesevorgänge außerhalb von Workspaces auf Standard zurücksetzen",
+  "114dc494e83c2dd3": "Lesen von Dateien außerhalb von Workspaces erlauben",
+  "e3030f03bf3b234c": "Umgebungsgeheimnisse des Hosts (z. B. AWS-Schlüssel, GitHub-Tokens und T3-Auth-Tokens) vor dem Starten von Provider-CLIs entfernen. Explizite Provider-Einstellungen werden weiterhin durchgereicht.",
+  "21a582cc42a710d7": "Bereinigung der Provider-Umgebung auf Standard zurücksetzen",
+  "bd2ff36a0b067c4e": "Provider-Umgebung bereinigen",
   "ef27c4211844aef9": "Zurückstellen",
   "4df30d44eb0b0728": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
   "0769f91ca46e3003": "Threads zurückstellen, bis ihre Nutzungslimits zurückgesetzt werden. Aktiviere automatisches Fortsetzen, damit der Agent nach dem Zurücksetzen weiterarbeitet.",
@@ -10481,6 +10485,9 @@
   "08fcdecfd4fd11ec": "Für Thread-Titel und andere generierte Texte. Die Versionskontrolle hat eine eigene Einstellung. Textgeneratoren aus „Anbieter“ erscheinen ebenfalls hier.",
   "6c72064a8b709f24": "Modell für Textgenerierung auf Standard zurücksetzen",
   "6560b4e16da91b06": "Modell für Textgenerierung nicht gespeichert",
+  "f90e37b98363f617": "Wohin Hintergrund-Schreibarbeit geht, wenn ihr Modell nicht laufen kann. Nur lokale Modelle sendet sie nie an einen Cloud-Anbieter, den du nicht gewählt hast.",
+  "aa82206d3f6f721f": "Textgenerierungs-Fallback zurücksetzen",
+  "80cc4abd44df3833": "Fallback",
   "9aa7262bf9fbe4ad": "Die ausgewählten Ziele verwenden unterschiedliche Streaming-Modi.",
   "6d906218686b3dd9": "Antwort-Streaming auf Standard zurücksetzen",
   "e48e93f44d89ea86": "Updates",
@@ -10757,6 +10764,9 @@
   "a4946fb2bb1e9537": "ausweich agent anbieter nutzung aufgebraucht neue threads",
   "3785db86873e6d44": "Standard-Thread-Umgebung neue Threads Maschine Server Host",
   "a5965c45cbba81b3": "neuer thread standard laufzeitmodus beaufsichtigt genehmigungen änderungen automatisch annehmen vollzugriff",
+  "04c78be5716bd56d": "sicherheit isolation geplante aufgabe mcp genehmigung automatisch aktivieren",
+  "98e8d7fad876b02f": "sicherheit isolation workspace dateisystem lesen host pfade ssh",
+  "dc3e8a21ea258f49": "sicherheit isolation geheimnisse env process.env aws github token",
   "9dc52895a2561e0a": "Farbschema",
   "a4db56afef75963c": "darstellung hell dunkel system modus",
   "d7bccc302862b538": "Designs",
@@ -10866,6 +10876,8 @@
   "a26bd55959bfa3d3": "vorher fragen thread chatverlauf",
   "de504407a9dfe3bd": "bestätigung desktop app beenden direkt halten doppelklick zweimal drücken",
   "a8a6da6439b8333e": "generierte thread-titel versionskontrolle inhalt standard anbieter",
+  "907bf183c139e405": "Textgenerierungs-Fallback",
+  "0b392ceecc4e4497": "nur lokale modelle cloud datenschutz hintergrund schreiben titel commit nachrichten",
   "0c5fc3b5e41e1956": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "a83570bcb45d8fa1": "info nach updates suchen herunterladen installieren upgrade version",
   "d65bdf6748801734": "release-kanal stabil latest nightly vorabversion",
@@ -10889,6 +10901,8 @@
   "dd95128501e22145": "Aufblitzen bei Aufnahme",
   "9f5280c955132ee1": "Aufnahmeanimationen",
   "4780c6013287de5d": "agents cli local models self-hosted ollama lm studio llama.cpp vllm sglang pi codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
+  "fd8e3c3a97ea4c77": "Inferenzserver",
+  "36a61dc515dad997": "lokale modelle selbst gehostet modellserver gpu ollama lm studio llama.cpp vllm sglang openai kompatibel basis url api schlüssel kontextfenster parallelität last warteschlange",
   "ad371af21e5b4b01": "Nutzungsanbieter",
   "9d9d31a4f3d5ff69": "nutzungsquellen CLIProxyAPI cli proxy hub kontingent abonnement limits verwaltung schlüssel hinzufügen entfernen",
   "d65fa0946585b245": "Textgeneratoren",
@@ -12930,99 +12944,5 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
-  "7a61689a0b789db0": [
-    "Premier · bis zu ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " Tunnel"
-  ],
-  "eadafc8408e122aa": [
-    "Pro · bis zu ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " Tunnel.",
-    " ",
-    {
-      "c": "Auf T3 Chat upgraden",
-      "i": 2,
-      "t": "a"
-    },
-    " ",
-    "auf Premier für ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    },
-    "."
-  ],
-  "b50f44cd6c5c9bfa": [
-    {
-      "c": "Auf T3 Chat upgraden",
-      "i": 1,
-      "t": "a"
-    },
-    " ",
-    "für mehr Tunnel"
-  ],
-  "ac298836b1483a1a": [
-    "Bestätige auf",
-    " ",
-    {
-      "c": "t3.chat",
-      "i": 1,
-      "t": "a"
-    },
-    " und wähle dann „Aktualisieren“."
-  ],
-  "5f7f976fec024153": [
-    "„",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "“ wird aus diesem Konto entfernt."
-  ],
-  "d84d09b4818c50b7": [
-    {
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "/",
-        {
-          "i": 3,
-          "k": "_gt_value_3",
-          "v": "v"
-        }
-      ],
-      "i": 1,
-      "t": "span"
-    },
-    " ",
-    "Checks"
-  ],
-  "60c13a47d390d7f6": "Sicherheit & Isolation",
-  "59d5f1b6869098da": "Agenten erlauben, automatisch aktivierte geplante Aufgaben zu erstellen. Wenn deaktiviert, starten von Agenten erstellte Aufgaben deaktiviert, bis Sie sie aktivieren.",
-  "c7424b79bf55c569": "Automatische Aktivierung von Agenten-Aufgaben auf Standard zurücksetzen",
-  "ac7b3439fed0ff39": "Von Agenten geplante Aufgaben automatisch aktivieren",
-  "e93355b50a3fd6e2": "Das Lesen absoluter und Home-Verzeichnis-Pfade außerhalb von Workspace-Wurzeln erlauben. Wenn deaktiviert, bleiben Dateilesevorgänge im Workspace.",
-  "4e2d8298e1c6ebd8": "Dateilesevorgänge außerhalb von Workspaces auf Standard zurücksetzen",
-  "114dc494e83c2dd3": "Lesen von Dateien außerhalb von Workspaces erlauben",
-  "e3030f03bf3b234c": "Umgebungsgeheimnisse des Hosts (z. B. AWS-Schlüssel, GitHub-Tokens und T3-Auth-Tokens) vor dem Starten von Provider-CLIs entfernen. Explizite Provider-Einstellungen werden weiterhin durchgereicht.",
-  "21a582cc42a710d7": "Bereinigung der Provider-Umgebung auf Standard zurücksetzen",
-  "bd2ff36a0b067c4e": "Provider-Umgebung bereinigen",
-  "04c78be5716bd56d": "sicherheit isolation geplante aufgabe mcp genehmigung automatisch aktivieren",
-  "98e8d7fad876b02f": "sicherheit isolation workspace dateisystem lesen host pfade ssh",
-  "dc3e8a21ea258f49": "sicherheit isolation geheimnisse env process.env aws github token"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
 }
