@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { useRenewingPluginList } from "./M3PluginSlotHost";
+import { LISTING_RETRY_INITIAL_MS } from "./M3PluginSlotHost.logic";
 
 const RENEWAL_MS = 1000;
 
@@ -82,7 +83,9 @@ it("lists plugins again when the window is shown, and stops listening once unmou
   const fetchListing = vi.fn(async () => new Response(JSON.stringify(listing("/cap/index.html"))));
   using _fetch = stubGlobal("fetch", fetchListing);
   await using screen = await render(<Probe />, { router: false });
-  await expect.poll(() => fetchListing.mock.calls.length).toBe(1);
+  using _timers = fakeTimers();
+  await flush();
+  expect(fetchListing).toHaveBeenCalledTimes(1);
 
   visibility = "hidden";
   document.dispatchEvent(new Event("visibilitychange"));
@@ -90,9 +93,70 @@ it("lists plugins again when the window is shown, and stops listening once unmou
 
   visibility = "visible";
   document.dispatchEvent(new Event("visibilitychange"));
-  await expect.poll(() => fetchListing.mock.calls.length).toBe(2);
+  await flush();
+  expect(fetchListing).toHaveBeenCalledTimes(2);
 
   await screen.unmount();
   document.dispatchEvent(new Event("visibilitychange"));
   expect(fetchListing).toHaveBeenCalledTimes(2);
+});
+
+it("keeps renewing after a listing fails", async () => {
+  using _timers = fakeTimers();
+  const outcomes = [
+    () => new Response(JSON.stringify(listing("/cap-1/index.html"))),
+    () => new Response(null, { status: 503 }),
+    () => new Response(JSON.stringify(listing("/cap-2/index.html"))),
+  ];
+  const fetchListing = vi.fn(async () => (outcomes.shift() ?? outcomes[0]!)());
+  using _fetch = stubGlobal("fetch", fetchListing);
+  await using screen = await render(<Probe />, { router: false });
+  await flush();
+
+  await act(() => vi.advanceTimersByTimeAsync(RENEWAL_MS));
+  expect(fetchListing).toHaveBeenCalledTimes(2);
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap-1/index.html");
+
+  await act(() => vi.advanceTimersByTimeAsync(LISTING_RETRY_INITIAL_MS));
+  expect(fetchListing).toHaveBeenCalledTimes(3);
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap-2/index.html");
+});
+
+it("retries the first listing when the server is not reachable yet", async () => {
+  using _timers = fakeTimers();
+  const outcomes: Array<() => Response> = [
+    () => {
+      throw new TypeError("Failed to fetch");
+    },
+    () => new Response(JSON.stringify(listing("/cap/index.html"))),
+  ];
+  const fetchListing = vi.fn(async () => outcomes.shift()!());
+  using _fetch = stubGlobal("fetch", fetchListing);
+  await using screen = await render(<Probe />, { router: false });
+  await flush();
+  expect(screen.container.querySelector("iframe")).toBeNull();
+
+  await act(() => vi.advanceTimersByTimeAsync(LISTING_RETRY_INITIAL_MS));
+  expect(fetchListing).toHaveBeenCalledTimes(2);
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap/index.html");
+});
+
+it("ignores a listing that resolves after a newer one", async () => {
+  const pendingResponses: Array<(response: Response) => void> = [];
+  const fetchListing = vi.fn(
+    () => new Promise<Response>((resolve) => pendingResponses.push(resolve)),
+  );
+  using _fetch = stubGlobal("fetch", fetchListing);
+  await using screen = await render(<Probe />, { router: false });
+  using _timers = fakeTimers();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(pendingResponses).toHaveLength(2);
+  const [resolveOlder, resolveNewer] = pendingResponses;
+
+  resolveNewer!(new Response(JSON.stringify(listing("/cap-new/index.html"))));
+  await flush();
+  resolveOlder!(new Response(JSON.stringify(listing("/cap-old/index.html"))));
+  await flush();
+
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap-new/index.html");
 });

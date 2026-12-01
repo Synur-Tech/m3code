@@ -1,6 +1,8 @@
 import { T, Var, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { clampCapabilityRefreshDelay, nextListingRetryDelay } from "./M3PluginSlotHost.logic";
+
 const M3_PLUGIN_BRIDGE_VERSION = 1 as const;
 const API_BASE = "/api/m3-plugins";
 // Plugin pages share the app's origin; without allow-same-origin they run in an opaque one and
@@ -125,21 +127,37 @@ async function fetchPluginListing(): Promise<PluginListResponse | null> {
 export function useRenewingPluginList() {
   const [plugins, setPlugins] = useState<ReadonlyArray<M3PluginRecord>>([]);
   const [pluginsDir, setPluginsDir] = useState<string>("~/.m3/plugins");
-  const renewal = useRef<{ timer: number | undefined; isStopped: boolean }>({
+  const renewal = useRef<{
+    timer: number | undefined;
+    isStopped: boolean;
+    latestRequest: number;
+    retryDelayMs: number | undefined;
+  }>({
     timer: undefined,
     isStopped: false,
+    latestRequest: 0,
+    retryDelayMs: undefined,
   });
 
   const refreshPlugins = async () => {
+    const state = renewal.current;
+    const request = ++state.latestRequest;
     const listing = await fetchPluginListing();
-    if (listing === null || renewal.current.isStopped) return;
+    if (state.isStopped || request !== state.latestRequest) return;
+    window.clearTimeout(state.timer);
+    if (listing === null) {
+      state.retryDelayMs = nextListingRetryDelay(state.retryDelayMs);
+      state.timer = window.setTimeout(() => void refreshPlugins(), state.retryDelayMs);
+      return;
+    }
+    state.retryDelayMs = undefined;
     setPlugins(listing.plugins ?? []);
     if (listing.pluginsDir) setPluginsDir(listing.pluginsDir);
-    window.clearTimeout(renewal.current.timer);
-    renewal.current.timer =
-      typeof listing.capabilityRefreshAfterMs === "number"
-        ? window.setTimeout(() => void refreshPlugins(), listing.capabilityRefreshAfterMs)
-        : undefined;
+    const renewalDelayMs = clampCapabilityRefreshDelay(listing.capabilityRefreshAfterMs);
+    state.timer =
+      renewalDelayMs === undefined
+        ? undefined
+        : window.setTimeout(() => void refreshPlugins(), renewalDelayMs);
   };
   const refreshOnLifecycle = useEffectEvent(() => void refreshPlugins());
 
