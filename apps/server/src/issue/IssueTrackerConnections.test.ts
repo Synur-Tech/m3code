@@ -161,7 +161,7 @@ describe("IssueTrackerConnections", () => {
         baseUrlPlaceholder: "https://vikunja.example.com",
         credential: { label: "API token", helpUrl: null },
       },
-      probeCredential: (token: string, baseUrl?: string) => {
+      probeCredential: ({ token }: { readonly token: string }, baseUrl?: string) => {
         if (!baseUrl) {
           return Effect.fail(
             new IssueTrackerError({
