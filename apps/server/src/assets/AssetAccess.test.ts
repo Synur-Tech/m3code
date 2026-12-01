@@ -29,10 +29,12 @@ import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
+import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
@@ -104,6 +106,14 @@ const oversizedScreenshotItem = {
   },
 };
 
+const UNKNOWN_WORKSPACE_PREFIX = "t3-asset-unknown-workspace-";
+const layerKnownWorkspacesTest = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
+  assertContains: (cwd) =>
+    cwd.includes(UNKNOWN_WORKSPACE_PREFIX)
+      ? Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd }))
+      : Effect.void,
+});
+
 const layerTest = Layer.mergeAll(
   NodeHttpPlatform.layer,
   Layer.mock(Orchestrator.OrchestratorV2)({
@@ -117,6 +127,7 @@ const layerTest = Layer.mergeAll(
       ),
   }),
   layerConfig,
+  layerKnownWorkspacesTest,
   WorkspacePaths.layer,
   ProjectFaviconResolver.layer.pipe(
     Layer.provide(WorkspacePaths.layer),
@@ -365,7 +376,102 @@ describe("AssetAccess", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("resolves relative media paths from the thread workspace, including outside it", () =>
+  it.effect(
+    "rejects media-file assets outside known workspaces unless allowOutOfWorkspaceFileReads is enabled",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const outsideDir = yield* fs.makeTempDirectoryScoped({
+          prefix: UNKNOWN_WORKSPACE_PREFIX,
+        });
+        const secretPath = path.join(outsideDir, "secret.txt");
+        const imagePath = path.join(outsideDir, "shot.png");
+        yield* fs.writeFileString(secretPath, "top-secret");
+        yield* fs.writeFile(imagePath, screenshotPng);
+
+        const threadId = ThreadId.make("thread-1");
+        for (const resource of [
+          { _tag: "media-file", threadId, path: secretPath, disposition: "attachment" },
+          { _tag: "media-file", threadId, path: imagePath },
+        ] as const) {
+          const error = yield* issueAssetUrl({ resource }).pipe(Effect.flip);
+          expect(error._tag).toBe("AssetWorkspaceAssetNotFoundError");
+        }
+
+        const issued = yield* issueAssetUrl({
+          resource: { _tag: "media-file", threadId, path: secretPath, disposition: "attachment" },
+        }).pipe(
+          Effect.provide(
+            ServerSettings.ServerSettingsService.layerTest({
+              allowOutOfWorkspaceFileReads: true,
+            }),
+          ),
+        );
+        const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const separator = suffix.indexOf("/");
+        const token = suffix.slice(0, separator);
+        const fileName = suffix.slice(separator + 1);
+
+        // If allowOutOfWorkspaceFileReads is later disabled, resolving the token also fails closed.
+        expect(yield* resolveAsset(token, fileName)).toBeNull();
+        expect(
+          yield* resolveAsset(token, fileName).pipe(
+            Effect.provide(
+              ServerSettings.ServerSettingsService.layerTest({
+                allowOutOfWorkspaceFileReads: true,
+              }),
+            ),
+          ),
+        ).toMatchObject({ kind: "file", download: true });
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "rejects relative draft-workspace-file assets for unknown cwd unless allowOutOfWorkspaceFileReads is enabled",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const unknownDir = yield* fs.makeTempDirectoryScoped({
+          prefix: UNKNOWN_WORKSPACE_PREFIX,
+        });
+        yield* fs.writeFile(path.join(unknownDir, "shot.png"), screenshotPng);
+        yield* fs.writeFileString(path.join(unknownDir, "clip.mp4"), "video bytes");
+        yield* fs.writeFileString(path.join(unknownDir, "report.html"), "<h1>report</h1>");
+
+        for (const relativePath of ["shot.png", "clip.mp4", "report.html"]) {
+          const error = yield* issueAssetUrl({
+            resource: { _tag: "draft-workspace-file", cwd: unknownDir, path: relativePath },
+          }).pipe(Effect.flip);
+          expect(error._tag).toBe("AssetWorkspaceAssetNotFoundError");
+        }
+
+        const optedInLayer = ServerSettings.ServerSettingsService.layerTest({
+          allowOutOfWorkspaceFileReads: true,
+        });
+        for (const relativePath of ["shot.png", "clip.mp4", "report.html"]) {
+          const issued = yield* issueAssetUrl({
+            resource: { _tag: "draft-workspace-file", cwd: unknownDir, path: relativePath },
+          }).pipe(Effect.provide(optedInLayer));
+          const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const separator = suffix.indexOf("/");
+          const token = suffix.slice(0, separator);
+          const fileName = suffix.slice(separator + 1);
+
+          // If allowOutOfWorkspaceFileReads is later disabled, resolving the token also fails closed.
+          expect(yield* resolveAsset(token, fileName)).toBeNull();
+          expect(
+            yield* resolveAsset(token, fileName).pipe(Effect.provide(optedInLayer)),
+          ).toMatchObject({
+            kind: "file",
+            path: yield* fs.realPath(path.join(unknownDir, relativePath)),
+          });
+        }
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("resolves relative media paths from the thread workspace within known workspaces", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
