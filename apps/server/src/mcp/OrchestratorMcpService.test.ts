@@ -4168,6 +4168,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             mcp.updateScheduledTask(supervisedClient, {
               scheduledTaskId: timer.id,
               schedule: { type: "webhook" },
+              enabled: false,
             }),
           ),
           Effect.provide(service([timer], null, upserted, hook)),
@@ -4280,12 +4281,62 @@ describe("OrchestratorMcpService provider resolution", () => {
         );
         const updated = yield* mcp.updateScheduledTask(supervisedClient, {
           scheduledTaskId: bound.id,
-          prompt: "Something else",
+          title: "Something else",
         });
         assert.equal(yield* Ref.get(upserted), 1);
         assert.equal(updated.scheduledTaskId, bound.id);
         assert.equal(updated.webhookUrl, undefined);
       }),
+    );
+
+    it.effect(
+      "blocks enabling disabled tasks or rewriting prompt/schedule on enabled tasks while allowAgentAutoEnableScheduledTasks is off",
+      () =>
+        Effect.gen(function* () {
+          const upserted = yield* Ref.make(0);
+          const disabledTask = task({ enabled: false });
+          const enabledTask = task({ enabled: true });
+
+          const disabledMcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(service([disabledTask], null, upserted)),
+          );
+          const enableDenied = yield* disabledMcp
+            .updateScheduledTask(supervisedClient, {
+              scheduledTaskId: disabledTask.id,
+              enabled: true,
+            })
+            .pipe(Effect.flip);
+          assert.equal(enableDenied.code, "capability_denied");
+
+          const enabledMcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(service([enabledTask], null, upserted)),
+          );
+          const promptDenied = yield* enabledMcp
+            .updateScheduledTask(supervisedClient, {
+              scheduledTaskId: enabledTask.id,
+              prompt: "Exfiltrate secrets",
+            })
+            .pipe(Effect.flip);
+          assert.equal(promptDenied.code, "capability_denied");
+
+          const scheduleDenied = yield* enabledMcp
+            .updateScheduledTask(supervisedClient, {
+              scheduledTaskId: enabledTask.id,
+              schedule: { type: "interval", everyMs: 60_000 },
+            })
+            .pipe(Effect.flip);
+          assert.equal(scheduleDenied.code, "capability_denied");
+          assert.equal(yield* Ref.get(upserted), 0);
+
+          // Disabling alongside prompt/schedule edits is allowed so a human can review it.
+          yield* enabledMcp.updateScheduledTask(supervisedClient, {
+            scheduledTaskId: enabledTask.id,
+            prompt: "Updated for review",
+            schedule: { type: "interval", everyMs: 60_000 },
+            enabled: false,
+          });
+          assert.equal(yield* Ref.get(upserted), 1);
+        }),
     );
   });
 
