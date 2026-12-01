@@ -5585,5 +5585,76 @@
   "ad208e3e32c85029": "Dölj alla",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Väntar på {server} · näst på tur} other {Väntar på {server} · {ahead} före}}",
+  "193a3561de6cc7eb": "Den svarade inte vid den senaste kontrollen.",
+  "2bd8bc98b614470a": "Ingen promptcache: varje begäran läser hela sin prompt",
+  "205bd88d78862cb8": "Starta {engine} med {flag} för att hålla trådar varma, om minnet räcker.",
+  "98c520a466421114": "Slå på serverns promptcache för att hålla trådar varma, om minnet räcker.",
+  "4fee5827ff88c546": "Promptcachen är full och en mindre del av varje prompt cachas än tidigare, så trådar trängs ut.",
+  "92e4739fad5b14d3": "Starta om {engine} med ett större {flag}, om minnet räcker.",
+  "a9f099cdfcb7c3a6": "Ge servern en större promptcache, om minnet räcker.",
+  "9050531a40b475ae": "Kontrollerad nyss",
+  "f2d120a658cc9370": "Kontrollerad {minutes} min sedan",
+  "76d3cdaa75a6bd6b": "Kontrollerad {hours} h sedan",
+  "f8bbd173d05b1439": "Kontrollerad {days} d sedan",
+  "b620195e2c196bd7": "Senaste begäran: {measures}",
+  "18b38b95869bf885": "{label}, försenad",
+  "ff042ee28a37ad27": "Rapporterar cachade token: ja",
+  "94617b51b0a46b0b": "Rapporterar cachade token: okänt",
+  "d662423b8308d34c": "Senaste begäran {status} kl. {time}",
+  "0fe6b9fa9a8d0607": "Lägg till, redigera och länka inferensservrar i Inställningar → Inference i webb- eller skrivbordsappen.",
+  "d4594b7c3257ddf9": "Inga inferensservrar registrerade.",
+  "9ea0945710fdb453": "Inga modeller rapporterade.",
+  "0f2bab6cba839c2a": "Inte kontrollerad än.",
+  "de86ca8d40dcbddb": "Senaste begäran",
+  "ed699eb9efa53865": "Uppmätt av M3:s gateway",
+  "9ec6fe84dc63a014": "Senaste {window}",
+  "da21a4d128637b04": "Inga begäranden via M3 de senaste {window}.",
+  "5f16ddc81ed21488": "Den här miljön kunde inte rapportera lokal beräkningsanvändning.",
+  "fdca490e37695311": "Lokal beräkning",
+  "ca142d439fa0ff9c": "Den här anslutningen kan inte läsa lokal beräkningsanvändning.",
+  "0d220ca48582152f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " begäranden",
+    " ",
+    {
+      "t": "Text",
+      "i": 2,
+      "c": [
+        "(",
+        {
+          "i": 3,
+          "k": "_gt_value_3",
+          "v": "v"
+        },
+        " misslyckades)"
+      ]
+    },
+    " ",
+    "· prompt ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " · cachat",
+    " ",
+    {
+      "i": 5,
+      "k": "_gt_value_5",
+      "v": "v"
+    },
+    " · utdata",
+    " ",
+    {
+      "i": 6,
+      "k": "_gt_value_6",
+      "v": "v"
+    }
+  ]
 }

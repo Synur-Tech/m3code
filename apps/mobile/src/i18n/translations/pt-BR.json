@@ -5579,5 +5579,76 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Aguardando {server} · próxima} other {Aguardando {server} · {ahead} à frente}}",
+  "193a3561de6cc7eb": "Ele não respondeu à última verificação.",
+  "2bd8bc98b614470a": "Sem cache de prompt: cada requisição lê o prompt inteiro",
+  "205bd88d78862cb8": "Inicie {engine} com {flag} para manter as threads aquecidas, se a memória permitir.",
+  "98c520a466421114": "Ative o cache de prompt do servidor para manter as threads aquecidas, se a memória permitir.",
+  "4fee5827ff88c546": "O cache de prompt está cheio e uma parte menor de cada prompt fica em cache do que antes, então threads estão sendo removidas.",
+  "92e4739fad5b14d3": "Reinicie {engine} com um {flag} maior, se a memória permitir.",
+  "a9f099cdfcb7c3a6": "Dê ao servidor um cache de prompt maior, se a memória permitir.",
+  "9050531a40b475ae": "Verificado agora mesmo",
+  "f2d120a658cc9370": "Verificado há {minutes}min",
+  "76d3cdaa75a6bd6b": "Verificado há {hours}h",
+  "f8bbd173d05b1439": "Verificado há {days}d",
+  "b620195e2c196bd7": "Última requisição: {measures}",
+  "18b38b95869bf885": "{label}, atrasado",
+  "ff042ee28a37ad27": "Informa tokens em cache: sim",
+  "94617b51b0a46b0b": "Informa tokens em cache: desconhecido",
+  "d662423b8308d34c": "Última requisição {status} às {time}",
+  "0fe6b9fa9a8d0607": "Adicione, edite e vincule servidores de inferência em Configurações → Inference no app web ou desktop.",
+  "d4594b7c3257ddf9": "Nenhum servidor de inferência registrado.",
+  "9ea0945710fdb453": "Nenhum modelo informado.",
+  "0f2bab6cba839c2a": "Ainda não verificado.",
+  "de86ca8d40dcbddb": "Última requisição",
+  "ed699eb9efa53865": "Medido pelo gateway do M3",
+  "9ec6fe84dc63a014": "Últimos {window}",
+  "da21a4d128637b04": "Nenhuma requisição pelo M3 nos últimos {window}.",
+  "5f16ddc81ed21488": "Este ambiente não conseguiu informar o uso de computação local.",
+  "fdca490e37695311": "Computação local",
+  "ca142d439fa0ff9c": "Esta conexão não consegue ler o uso de computação local.",
+  "0d220ca48582152f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " requisições",
+    " ",
+    {
+      "t": "Text",
+      "i": 2,
+      "c": [
+        "(",
+        {
+          "i": 3,
+          "k": "_gt_value_3",
+          "v": "v"
+        },
+        " com falha)"
+      ]
+    },
+    " ",
+    "· prompt ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " · em cache",
+    " ",
+    {
+      "i": 5,
+      "k": "_gt_value_5",
+      "v": "v"
+    },
+    " · saída",
+    " ",
+    {
+      "i": 6,
+      "k": "_gt_value_6",
+      "v": "v"
+    }
+  ]
 }

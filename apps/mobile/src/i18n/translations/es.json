@@ -5579,5 +5579,76 @@
   "ad208e3e32c85029": "Ocultar todo",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "276f71ca1aac928c": "{ahead, plural, =0 {Esperando a {server} · el siguiente} other {Esperando a {server} · {ahead} por delante}}",
+  "193a3561de6cc7eb": "No respondió a su última comprobación.",
+  "2bd8bc98b614470a": "Sin caché de prompts: cada solicitud lee su prompt completo",
+  "205bd88d78862cb8": "Inicia {engine} con {flag} para mantener los hilos en caliente, si la memoria lo permite.",
+  "98c520a466421114": "Activa la caché de prompts del servidor para mantener los hilos en caliente, si la memoria lo permite.",
+  "4fee5827ff88c546": "La caché de prompts está llena y se guarda menos de cada prompt que antes, así que se están desalojando hilos.",
+  "92e4739fad5b14d3": "Reinicia {engine} con un {flag} mayor, si la memoria lo permite.",
+  "a9f099cdfcb7c3a6": "Dale al servidor una caché de prompts mayor, si la memoria lo permite.",
+  "9050531a40b475ae": "Comprobado hace un momento",
+  "f2d120a658cc9370": "Comprobado hace {minutes} min",
+  "76d3cdaa75a6bd6b": "Comprobado hace {hours} h",
+  "f8bbd173d05b1439": "Comprobado hace {days} d",
+  "b620195e2c196bd7": "Última solicitud: {measures}",
+  "18b38b95869bf885": "{label}, con retraso",
+  "ff042ee28a37ad27": "Informa de tokens en caché: sí",
+  "94617b51b0a46b0b": "Informa de tokens en caché: desconocido",
+  "d662423b8308d34c": "Última solicitud {status} a las {time}",
+  "0fe6b9fa9a8d0607": "Añade, edita y vincula servidores de inferencia en Ajustes → Inference en la web o el escritorio.",
+  "d4594b7c3257ddf9": "No hay servidores de inferencia registrados.",
+  "9ea0945710fdb453": "No se informó de ningún modelo.",
+  "0f2bab6cba839c2a": "Aún sin comprobar.",
+  "de86ca8d40dcbddb": "Última solicitud",
+  "ed699eb9efa53865": "Medido por el gateway de M3",
+  "9ec6fe84dc63a014": "Últimos {window}",
+  "da21a4d128637b04": "No hubo solicitudes a través de M3 en los últimos {window}.",
+  "5f16ddc81ed21488": "Este entorno no pudo informar del uso de cómputo local.",
+  "fdca490e37695311": "Cómputo local",
+  "ca142d439fa0ff9c": "Esta conexión no puede leer el uso de cómputo local.",
+  "0d220ca48582152f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " solicitudes",
+    " ",
+    {
+      "t": "Text",
+      "i": 2,
+      "c": [
+        "(",
+        {
+          "i": 3,
+          "k": "_gt_value_3",
+          "v": "v"
+        },
+        " fallidas)"
+      ]
+    },
+    " ",
+    "· prompt ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " · en caché",
+    " ",
+    {
+      "i": 5,
+      "k": "_gt_value_5",
+      "v": "v"
+    },
+    " · salida",
+    " ",
+    {
+      "i": 6,
+      "k": "_gt_value_6",
+      "v": "v"
+    }
+  ]
 }
