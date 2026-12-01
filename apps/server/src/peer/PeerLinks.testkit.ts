@@ -65,7 +65,13 @@ export const descriptorOf = (
 export const layerEnvironmentAuth = (prefix: string) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+    // Peer launches that name no mode start in the default one; these tests expect full access.
+    Layer.provideMerge(
+      ServerSettings.layerTest({
+        linkedEnvironmentsEnabled: true,
+        defaultRuntimeMode: "full-access",
+      }),
+    ),
     Layer.provide(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(ServerEnvironment.layerIdentity),

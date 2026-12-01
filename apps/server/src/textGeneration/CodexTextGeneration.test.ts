@@ -871,7 +871,7 @@ it.effect(
                 getInstance: (id) =>
                   Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
               }),
-              ServerSettings.layerTest({}),
+              ServerSettings.layerTest({ textGenerationFallback: "any" }),
               Layer.mock(TextGenerators.TextGenerators)({
                 runner: (id) =>
                   Effect.succeed(
