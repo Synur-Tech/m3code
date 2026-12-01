@@ -33,13 +33,29 @@ describe("classifyRequestTransport", () => {
     expect(classifyRequestTransport(request({ "cf-ray": "8f1b" }, "127.0.0.1"))).toBe("tunnel");
   });
 
-  it("a loopback proxy is judged by the client it forwards for", () => {
+  it("a loopback proxy is judged by the rightmost forwarded client and never classified as loopback", () => {
     expect(
       classifyRequestTransport(request({ "x-forwarded-for": "100.72.10.4" }, "127.0.0.1")),
     ).toBe("tailscale");
     expect(
       classifyRequestTransport(request({ "x-forwarded-for": "203.0.113.9" }, "127.0.0.1")),
     ).toBe("lan-or-proxy");
+    expect(
+      classifyRequestTransport(
+        request({ "x-forwarded-for": "127.0.0.1, 203.0.113.9" }, "127.0.0.1"),
+      ),
+    ).toBe("lan-or-proxy");
+    expect(
+      classifyRequestTransport(
+        request({ "x-forwarded-for": "100.72.10.4, 203.0.113.9" }, "127.0.0.1"),
+      ),
+    ).toBe("lan-or-proxy");
+    expect(classifyRequestTransport(request({ "x-forwarded-for": "127.0.0.1" }, "127.0.0.1"))).toBe(
+      "lan-or-proxy",
+    );
+    expect(classifyRequestTransport(request({ "x-real-ip": "127.0.0.1" }, "127.0.0.1"))).toBe(
+      "lan-or-proxy",
+    );
   });
 
   it("everything else is LAN or proxy", () => {
