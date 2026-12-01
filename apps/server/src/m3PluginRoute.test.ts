@@ -159,6 +159,33 @@ describe("management routes", () => {
     nowMs += HOUR_MS;
     expect(await capabilityFor("alpha")).toBe(first);
   });
+
+  it("tells the client when listing again yields a renewed capability", async () => {
+    nowMs += HOUR_MS;
+    const response = await get(fixture([AuthEnvironmentMaintainScope]), "/api/m3-plugins");
+    const { capabilityRefreshAfterMs } = (await response.json()) as {
+      capabilityRefreshAfterMs: number;
+    };
+    expect(capabilityRefreshAfterMs).toBe(11 * HOUR_MS);
+
+    const beforeRenewal = await capabilityFor("alpha");
+    nowMs += capabilityRefreshAfterMs - 1;
+    expect(await capabilityFor("alpha")).toBe(beforeRenewal);
+    nowMs += 1;
+    const renewed = await capabilityFor("alpha");
+    expect(renewed).not.toBe(beforeRenewal);
+
+    nowMs += 23 * HOUR_MS;
+    const renewedContent = await get(
+      fixture(null),
+      `/api/m3-plugins/static/alpha/${renewed}/index.html`,
+    );
+    expect(renewedContent.status).toBe(200);
+  });
+
+  it("does not let a path traversal through plugin content skip authentication", async () => {
+    expect((await get(fixture(null), "/api/m3-plugins/static/../install")).status).toBe(401);
+  });
 });
 
 describe("plugin content", () => {
@@ -191,8 +218,25 @@ describe("plugin content", () => {
   it.each([
     ["no capability", "/api/m3-plugins/static/alpha/index.html"],
     ["a tampered capability", "/api/m3-plugins/static/alpha/e30.AAAA/index.html"],
+    ["no sidecar capability", "/api/m3-plugins/sidecar/alpha/tasks"],
   ])("refuses plugin content with %s", async (_label, path) => {
     expect((await get(fixture(null), path)).status).toBe(401);
+  });
+
+  it("refuses a capability with extra segments", async () => {
+    const capability = await capabilityFor("alpha");
+    const response = await get(
+      fixture(null),
+      `/api/m3-plugins/static/alpha/${capability}.extra/index.html`,
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it.each([
+    ["static", "/api/m3-plugins/static/%E0%A4%A/cap/index.html"],
+    ["sidecar", "/api/m3-plugins/sidecar/%/cap/tasks"],
+  ])("answers a malformed %s plugin id without a server error", async (_label, path) => {
+    expect((await get(fixture(null), path)).status).toBeLessThan(500);
   });
 
   it("refuses an expired capability", async () => {
@@ -205,11 +249,16 @@ describe("plugin content", () => {
     expect(response.status).toBe(401);
   });
 
-  it("refuses another plugin's capability", async () => {
-    const capability = await capabilityFor("alpha");
-    const response = await get(fixture(null), `/api/m3-plugins/static/beta/${capability}/app.js`);
-    expect(response.status).toBe(403);
-  });
+  it.each([
+    ["static", "GET", (capability: string) => `/api/m3-plugins/static/beta/${capability}/app.js`],
+    ["sidecar", "POST", (capability: string) => `/api/m3-plugins/sidecar/beta/${capability}/tasks`],
+  ] as const)(
+    "refuses another plugin's capability for %s content",
+    async (_label, method, path) => {
+      const capability = await capabilityFor("alpha");
+      expect((await get(fixture(null), path(capability), { method })).status).toBe(403);
+    },
+  );
 
   it("answers a sidecar CORS preflight for a valid capability only", async () => {
     const capability = await capabilityFor("alpha");

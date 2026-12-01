@@ -18,14 +18,19 @@ const compliantTree: Record<string, string> = {
     "  sanitizeProviderEnvironment: Schema.Boolean.pipe(",
     "    Schema.withDecodingDefault(Effect.succeed(true)),",
     "  ),",
+    "  sanitizeProviderEnvironment: Schema.optionalKey(Schema.Boolean),",
     "",
   ].join("\n"),
   "apps/server/src/usage/cliproxyApi.ts": 'call("https://api.anthropic.com/api/oauth/usage");\n',
   "apps/server/src/inference/LocalEngineManager.ts":
     "spawn(a, b, { env: { ...process.env, ...env } });\n",
+  "packages/provider-cursor/src/server/CursorAgentSdkProcessRunner.ts":
+    "const env = sanitizeHostEnvironment(hostEnvironment);\n",
 };
 
-const checkTree = async (overrides: Record<string, string>) => {
+const shells = ["bash", "/bin/bash"];
+
+const checkTree = async (shell: string, overrides: Record<string, string>) => {
   const tree = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "synur-invariants-"));
   try {
     for (const [path, contents] of Object.entries({ ...compliantTree, ...overrides })) {
@@ -34,26 +39,35 @@ const checkTree = async (overrides: Record<string, string>) => {
     }
     NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: tree });
     NodeChildProcess.execFileSync("git", ["add", "-A"], { cwd: tree });
-    return NodeChildProcess.spawnSync("bash", [script, tree], { encoding: "utf8" });
+    return NodeChildProcess.spawnSync(shell, [script, tree], { encoding: "utf8" });
   } finally {
     await NodeFSP.rm(tree, { recursive: true, force: true });
   }
 };
 
-describe("check-synur-invariants.sh", () => {
+describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
   it("passes on this repository", () => {
-    const result = NodeChildProcess.spawnSync("bash", [script, repositoryRoot], {
+    const result = NodeChildProcess.spawnSync(shell, [script, repositoryRoot], {
       encoding: "utf8",
     });
     expect(result.status, result.stdout + result.stderr).toBe(0);
   });
 
   it("passes on a compliant tree, ignoring comments and tests", async () => {
-    const result = await checkTree({
+    const result = await checkTree(shell, {
       "apps/server/src/provider/claudeResetCredits.ts":
         " * Disabled to avoid reading Claude.ai OAuth tokens from `.credentials.json`.\n",
       "apps/server/src/provider/claude.test.ts": 'read(".credentials.json");\n',
       "apps/server/src/thing.test.ts": "spawn(a, b, { env: { ...process.env } });\n",
+      "apps/server/src/provider/notes.ts": [
+        "// reads `.credentials.json`",
+        "/* claudeAiOauth */",
+        "/**",
+        " * `.credentials.json`",
+        " */",
+        "",
+      ].join("\n"),
+      "apps/server/src/config.ts": "resolve({ env: process.env.HOME });\n",
     });
     expect(result.status, result.stdout + result.stderr).toBe(0);
   });
@@ -118,8 +132,64 @@ describe("check-synur-invariants.sh", () => {
       },
       "apps/server/src/inference/LocalEngineManager.ts",
     ],
+    [
+      "a credentials read hidden from git grep by .gitattributes",
+      {
+        ".gitattributes": "*.ts -diff\n",
+        "apps/server/src/provider/scrape.ts": 'readFile(join(home, ".credentials.json"));\n',
+      },
+      "credentials",
+    ],
+    [
+      "a process.env spread in a non-ASCII file name",
+      { "apps/server/src/\u00e9.ts": "spawn(cli, [], { env: { ...process.env } });\n" },
+      "process.env",
+    ],
+    [
+      "a credentials read after an inline block comment",
+      { "apps/server/src/provider/scrape.ts": '/* x */ readFile(".credentials.json");\n' },
+      "credentials",
+    ],
+    [
+      "a credentials read after a closing block comment",
+      { "apps/server/src/provider/scrape.ts": ' * x */ readFile(".credentials.json");\n' },
+      "credentials",
+    ],
+    [
+      "the full host environment passed as env",
+      { "apps/server/src/provider/NewProvider.ts": "spawn(cli, [], { env: process.env });\n" },
+      "apps/server/src/provider/NewProvider.ts",
+    ],
+    [
+      "the full host environment copied with Object.assign",
+      {
+        "apps/server/src/provider/NewProvider.ts":
+          "spawn(cli, [], { env: Object.assign({}, process.env) });\n",
+      },
+      "apps/server/src/provider/NewProvider.ts",
+    ],
+    [
+      "a Cursor SDK runner that does not sanitize the host environment",
+      {
+        "packages/provider-cursor/src/server/CursorAgentSdkProcessRunner.ts":
+          "const env = hostEnvironment;\n",
+      },
+      "sanitizeHostEnvironment",
+    ],
+    [
+      "a decoy settings default while the real default is unsanitized",
+      {
+        "packages/contracts/src/settings.ts": `${compliantTree[
+          "packages/contracts/src/settings.ts"
+        ]!.replace("succeed(true)", "succeed(false)")}const Decoy = Schema.Struct({
+  sanitizeProviderEnvironment: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+});
+`,
+      },
+      "sanitizeProviderEnvironment",
+    ],
   ])("fails on %s", async (_name, overrides, message) => {
-    const result = await checkTree(overrides);
+    const result = await checkTree(shell, overrides);
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(message);
   });

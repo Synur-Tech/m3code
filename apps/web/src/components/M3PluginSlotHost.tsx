@@ -1,5 +1,5 @@
 import { T, Var, useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 const M3_PLUGIN_BRIDGE_VERSION = 1 as const;
 const API_BASE = "/api/m3-plugins";
@@ -31,6 +31,7 @@ interface M3PluginRecord {
 interface PluginListResponse {
   readonly pluginsDir: string;
   readonly plugins: ReadonlyArray<M3PluginRecord>;
+  readonly capabilityRefreshAfterMs?: number;
 }
 
 interface BridgeCommandMessage {
@@ -109,6 +110,58 @@ const describePluginForPlugins = (plugin: M3PluginRecord) => ({
   status: plugin.status,
 });
 
+async function fetchPluginListing(): Promise<PluginListResponse | null> {
+  try {
+    const response = await fetch(API_BASE, { cache: "no-store" });
+    return response.ok ? ((await response.json()) as PluginListResponse) : null;
+  } catch {
+    // Server may still be booting.
+    return null;
+  }
+}
+
+// Entry URLs only change when the server renews their capability, so re-listing between
+// renewals leaves open plugin frames' src untouched and they do not reload.
+export function useRenewingPluginList() {
+  const [plugins, setPlugins] = useState<ReadonlyArray<M3PluginRecord>>([]);
+  const [pluginsDir, setPluginsDir] = useState<string>("~/.m3/plugins");
+  const renewal = useRef<{ timer: number | undefined; isStopped: boolean }>({
+    timer: undefined,
+    isStopped: false,
+  });
+
+  const refreshPlugins = async () => {
+    const listing = await fetchPluginListing();
+    if (listing === null || renewal.current.isStopped) return;
+    setPlugins(listing.plugins ?? []);
+    if (listing.pluginsDir) setPluginsDir(listing.pluginsDir);
+    window.clearTimeout(renewal.current.timer);
+    renewal.current.timer =
+      typeof listing.capabilityRefreshAfterMs === "number"
+        ? window.setTimeout(() => void refreshPlugins(), listing.capabilityRefreshAfterMs)
+        : undefined;
+  };
+  const refreshOnLifecycle = useEffectEvent(() => void refreshPlugins());
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- renewal timer and document visibility listener
+  useEffect(() => {
+    const state = renewal.current;
+    state.isStopped = false;
+    const refreshWhenShown = () => {
+      if (document.visibilityState === "visible") refreshOnLifecycle();
+    };
+    refreshOnLifecycle();
+    document.addEventListener("visibilitychange", refreshWhenShown);
+    return () => {
+      state.isStopped = true;
+      window.clearTimeout(state.timer);
+      document.removeEventListener("visibilitychange", refreshWhenShown);
+    };
+  }, []);
+
+  return { plugins, pluginsDir, refreshPlugins };
+}
+
 /**
  * Single-line integration seam for `apps/web/src/routes/_chat.tsx`.
  * Renders sandboxed `<iframe>` slots (`sidebar-tab`, `right-panel`, `thread-toolbar`, `modal`),
@@ -116,8 +169,7 @@ const describePluginForPlugins = (plugin: M3PluginRecord) => ({
  */
 export function M3PluginSlotHost() {
   const gt = useGT();
-  const [plugins, setPlugins] = useState<ReadonlyArray<M3PluginRecord>>([]);
-  const [pluginsDir, setPluginsDir] = useState<string>("~/.m3/plugins");
+  const { plugins, pluginsDir, refreshPlugins } = useRenewingPluginList();
   const [managerOpen, setManagerOpen] = useState(false);
   const [activeRightPluginId, setActiveRightPluginId] = useState<string | null>(null);
   const [activeTabPluginId, setActiveTabPluginId] = useState<string | null>(null);
@@ -128,38 +180,6 @@ export function M3PluginSlotHost() {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   const pluginFrames = useRef<PluginFrames>(new Map());
-
-  const fetchPlugins = async () => {
-    try {
-      const response = await fetch(API_BASE, { cache: "no-store" });
-      if (!response.ok) return;
-      const data = (await response.json()) as PluginListResponse;
-      setPlugins(data.plugins ?? []);
-      if (data.pluginsDir) setPluginsDir(data.pluginsDir);
-    } catch {
-      // Server may still be booting.
-    }
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- initial plugin discovery fetch on mount
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const response = await fetch(API_BASE, { cache: "no-store" });
-        if (!response.ok || cancelled) return;
-        const data = (await response.json()) as PluginListResponse;
-        if (cancelled) return;
-        setPlugins(data.plugins ?? []);
-        if (data.pluginsDir) setPluginsDir(data.pluginsDir);
-      } catch {
-        // Server may still be booting.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const broadcastEvent = (eventName: string, payload: Record<string, unknown>) => {
     const message = buildBridgeEvent(eventName, payload);
@@ -272,7 +292,7 @@ export function M3PluginSlotHost() {
         setStatusBanner(json.error ?? gt("Install failed"));
       } else {
         setInstallSource("");
-        await fetchPlugins();
+        await refreshPlugins();
         broadcastEvent("plugins:reloaded", { source });
       }
     } catch {
@@ -289,7 +309,7 @@ export function M3PluginSlotHost() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ pluginId, enabled }),
       });
-      await fetchPlugins();
+      await refreshPlugins();
     } catch {
       // Ignore transient network errors during toggle.
     }
@@ -307,7 +327,7 @@ export function M3PluginSlotHost() {
       if (activeRightPluginId === pluginId) setActiveRightPluginId(null);
       if (activeTabPluginId === pluginId) setActiveTabPluginId(null);
       if (activeModalPluginId === pluginId) setActiveModalPluginId(null);
-      await fetchPlugins();
+      await refreshPlugins();
     } catch {
       // Ignore transient network errors during uninstall.
     }
@@ -318,7 +338,7 @@ export function M3PluginSlotHost() {
     setBusy(true);
     try {
       await fetch(`${API_BASE}/reload`, { method: "POST" });
-      await fetchPlugins();
+      await refreshPlugins();
       setStatusBanner(gt("Plugins reloaded"));
       window.setTimeout(() => setStatusBanner(null), 2500);
     } catch {
@@ -795,7 +815,7 @@ export function M3PluginSlotHost() {
       <button
         type="button"
         onClick={() => {
-          void fetchPlugins();
+          void refreshPlugins();
           setManagerOpen((open) => !open);
         }}
         aria-label={gt("M3 Plugins")}
