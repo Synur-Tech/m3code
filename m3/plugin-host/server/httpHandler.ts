@@ -1,5 +1,6 @@
 // @effect-diagnostics globalFetch:off -- standalone M3 plugin host proxies requests to local sidecar servers over loopback HTTP.
 import { M3_PLUGIN_SDK_SOURCE } from "../sdk/m3-plugin-sdk.ts";
+import type { M3PluginRecord } from "../manifest.ts";
 import { PluginHostManager } from "./PluginHostManager.ts";
 
 export interface M3PluginHttpRequest {
@@ -16,13 +17,44 @@ export interface M3PluginHttpResponse {
   readonly body: Uint8Array | string;
 }
 
+export type M3PluginCapabilityVerdict = "valid" | "invalid" | "other-plugin";
+
+export interface M3PluginContentAccess {
+  readonly issue: (pluginId: string) => Promise<string>;
+  readonly verify: (pluginId: string, capability: string) => Promise<M3PluginCapabilityVerdict>;
+}
+
+const M3_PLUGIN_API_PREFIX = "/api/m3-plugins";
+const M3_PLUGIN_SDK_PATH = `${M3_PLUGIN_API_PREFIX}/sdk.js`;
+const STATIC_CONTENT_PREFIX = `${M3_PLUGIN_API_PREFIX}/static/`;
+const SIDECAR_CONTENT_PREFIX = `${M3_PLUGIN_API_PREFIX}/sidecar/`;
+const SIDECAR_PREFLIGHT_MAX_AGE_SECONDS = 600;
+
 // Plugin pages are served from the app's origin, so the browser must run them in an opaque origin
-// even when opened directly rather than through the sandboxed slot iframe.
+// even when opened directly rather than through the sandboxed slot iframe. That origin is "null",
+// so their own subresource and sidecar requests are cross-origin and carry no cookie.
 const PLUGIN_CONTENT_HEADERS = {
   "content-security-policy": "sandbox allow-scripts allow-forms",
   "x-content-type-options": "nosniff",
   "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "access-control-allow-origin": "*",
 } as const;
+
+const SIDECAR_PREFLIGHT_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE",
+  "access-control-allow-headers": "content-type, accept",
+  "access-control-max-age": String(SIDECAR_PREFLIGHT_MAX_AGE_SECONDS),
+} as const;
+
+export function requiresMaintainerSession(pathname: string): boolean {
+  return !(
+    pathname === M3_PLUGIN_SDK_PATH ||
+    pathname.startsWith(STATIC_CONTENT_PREFIX) ||
+    pathname.startsWith(SIDECAR_CONTENT_PREFIX)
+  );
+}
 
 function jsonResponse(body: unknown, status = 200): M3PluginHttpResponse {
   return {
@@ -49,6 +81,55 @@ async function readJsonBody(request: M3PluginHttpRequest): Promise<Record<string
   } catch {
     return {};
   }
+}
+
+interface PluginContentPath {
+  readonly pluginId: string;
+  readonly capability: string;
+  readonly subPath: string;
+}
+
+function parsePluginContentPath(pathname: string, prefix: string): PluginContentPath {
+  const [encodedPluginId = "", capability = "", ...subPathSegments] = pathname
+    .slice(prefix.length)
+    .split("/");
+  return {
+    pluginId: decodeURIComponent(encodedPluginId),
+    capability,
+    subPath: subPathSegments.join("/"),
+  };
+}
+
+function withCapabilityInEntryUrl(entryUrl: string, pluginId: string, capability: string): string {
+  const encodedPluginId = encodeURIComponent(pluginId);
+  for (const prefix of [STATIC_CONTENT_PREFIX, SIDECAR_CONTENT_PREFIX]) {
+    const pluginPrefix = `${prefix}${encodedPluginId}/`;
+    if (entryUrl.startsWith(pluginPrefix)) {
+      return `${pluginPrefix}${capability}/${entryUrl.slice(pluginPrefix.length)}`;
+    }
+  }
+  return entryUrl;
+}
+
+async function withContentCapability(
+  plugin: M3PluginRecord,
+  access: M3PluginContentAccess,
+): Promise<M3PluginRecord> {
+  if (plugin.entryUrl === null) return plugin;
+  const pluginId = plugin.manifest.id;
+  const capability = await access.issue(pluginId);
+  return { ...plugin, entryUrl: withCapabilityInEntryUrl(plugin.entryUrl, pluginId, capability) };
+}
+
+async function refuseUnlessCapabilityValid(
+  access: M3PluginContentAccess,
+  content: PluginContentPath,
+): Promise<M3PluginHttpResponse | null> {
+  const verdict = await access.verify(content.pluginId, content.capability);
+  if (verdict === "valid") return null;
+  return verdict === "other-plugin"
+    ? errorResponse("Capability belongs to another plugin.", 403)
+    : errorResponse("Missing or expired plugin capability.", 401);
 }
 
 async function proxyToSidecar(
@@ -103,22 +184,27 @@ async function proxyToSidecar(
 
 export async function handleM3PluginHttpRequest(
   manager: PluginHostManager,
+  access: M3PluginContentAccess,
   request: M3PluginHttpRequest,
 ): Promise<M3PluginHttpResponse> {
   const parsedUrl = new URL(request.url, "http://localhost");
   const pathname = parsedUrl.pathname;
   const method = request.method;
 
-  if (pathname === "/api/m3-plugins" && method === "GET") {
-    return jsonResponse(await manager.list());
+  if (pathname === M3_PLUGIN_API_PREFIX && method === "GET") {
+    const listing = await manager.list();
+    const plugins = await Promise.all(
+      listing.plugins.map((plugin) => withContentCapability(plugin, access)),
+    );
+    return jsonResponse({ ...listing, plugins });
   }
 
-  if (pathname === "/api/m3-plugins/sdk.js" && method === "GET") {
+  if (pathname === M3_PLUGIN_SDK_PATH && method === "GET") {
     return {
       status: 200,
       headers: {
+        ...PLUGIN_CONTENT_HEADERS,
         "content-type": "application/javascript; charset=utf-8",
-        "cache-control": "no-store",
       },
       body: M3_PLUGIN_SDK_SOURCE,
     };
@@ -179,13 +265,14 @@ export async function handleM3PluginHttpRequest(
     return jsonResponse({ ok: true, message });
   }
 
-  const staticPrefix = "/api/m3-plugins/static/";
-  if (pathname.startsWith(staticPrefix) && method === "GET") {
-    const rest = pathname.slice(staticPrefix.length);
-    const slashIdx = rest.indexOf("/");
-    const pluginId = decodeURIComponent(slashIdx === -1 ? rest : rest.slice(0, slashIdx));
-    const assetPath = slashIdx === -1 ? "index.html" : rest.slice(slashIdx + 1);
-    const asset = await manager.resolveStaticAsset(pluginId, assetPath);
+  if (pathname.startsWith(STATIC_CONTENT_PREFIX) && method === "GET") {
+    const content = parsePluginContentPath(pathname, STATIC_CONTENT_PREFIX);
+    const refusal = await refuseUnlessCapabilityValid(access, content);
+    if (refusal) return refusal;
+    const asset = await manager.resolveStaticAsset(
+      content.pluginId,
+      content.subPath || "index.html",
+    );
     if (!asset) return errorResponse("Plugin asset not found.", 404);
     return {
       status: 200,
@@ -197,13 +284,14 @@ export async function handleM3PluginHttpRequest(
     };
   }
 
-  const sidecarPrefix = "/api/m3-plugins/sidecar/";
-  if (pathname.startsWith(sidecarPrefix)) {
-    const rest = pathname.slice(sidecarPrefix.length);
-    const slashIdx = rest.indexOf("/");
-    const pluginId = decodeURIComponent(slashIdx === -1 ? rest : rest.slice(0, slashIdx));
-    const subPath = slashIdx === -1 ? "" : rest.slice(slashIdx + 1);
-    return proxyToSidecar(manager, pluginId, subPath, parsedUrl.search, request);
+  if (pathname.startsWith(SIDECAR_CONTENT_PREFIX)) {
+    const content = parsePluginContentPath(pathname, SIDECAR_CONTENT_PREFIX);
+    const refusal = await refuseUnlessCapabilityValid(access, content);
+    if (refusal) return refusal;
+    if (method === "OPTIONS") {
+      return { status: 204, headers: SIDECAR_PREFLIGHT_HEADERS, body: "" };
+    }
+    return proxyToSidecar(manager, content.pluginId, content.subPath, parsedUrl.search, request);
   }
 
   return errorResponse("Unknown M3 plugin endpoint.", 404);
