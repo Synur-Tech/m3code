@@ -1,5 +1,7 @@
 import type { AgentMessage, InteractionUpdate, RunResult, SteerAckOutcome } from "@cursor/sdk";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import { sanitizeHostEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -133,6 +135,21 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const agentScope = yield* AgentScope;
     const hostEnvironment = yield* HostProcess.Environment;
+    const providerHost = yield* Effect.serviceOption(ProviderHost.ProviderHost);
+    // One worker serves every Cursor instance, so it cannot take an instance's merged env; it keeps
+    // the AppImage env it needs to boot and scrubs that itself (scrubCursorWorkerEnvironment).
+    const resolveWorkerBaseEnvironment = Option.match(providerHost, {
+      onNone: () => Effect.succeed(true),
+      onSome: (host) =>
+        host.settings.get.pipe(
+          Effect.map((settings) => settings.sanitizeProviderEnvironment),
+          Effect.orElseSucceed(() => true),
+        ),
+    }).pipe(
+      Effect.map((isSanitized) =>
+        isSanitized ? sanitizeHostEnvironment(hostEnvironment) : hostEnvironment,
+      ),
+    );
     const runnerContext = yield* Effect.context<never>();
     const activeCleanups = new Set<Effect.Effect<void>>();
 
@@ -168,8 +185,9 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
           Effect.onError(() => teardownScope()),
           Effect.mapError((cause) => toRunnerError("worker.launch", cause)),
         );
+        const workerBaseEnvironment = yield* resolveWorkerBaseEnvironment;
         const env: NodeJS.ProcessEnv = {
-          ...hostEnvironment,
+          ...workerBaseEnvironment,
           ...launch.env,
           ELECTRON_RUN_AS_NODE: "1",
         };

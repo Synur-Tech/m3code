@@ -80,16 +80,34 @@ function buildBridgeEvent(eventName: string, payload: Record<string, unknown>) {
   };
 }
 
-function findPluginIdForFrameWindow(
-  frames: ReadonlyMap<string, HTMLIFrameElement>,
+type PluginFrames = Map<HTMLIFrameElement, string>;
+
+export function registerPluginFrame(
+  frames: PluginFrames,
+  pluginId: string,
+  frame: HTMLIFrameElement,
+): () => void {
+  frames.set(frame, pluginId);
+  return () => frames.delete(frame);
+}
+
+export function findPluginIdForFrameWindow(
+  frames: ReadonlyMap<HTMLIFrameElement, string>,
   source: MessageEventSource | null,
 ): string | undefined {
   if (source === null) return undefined;
-  for (const [pluginId, frame] of frames) {
+  for (const [frame, pluginId] of frames) {
     if (frame.contentWindow === source) return pluginId;
   }
   return undefined;
 }
+
+// Entry URLs carry each plugin's content capability, so plugins only see each other's metadata.
+const describePluginForPlugins = (plugin: M3PluginRecord) => ({
+  manifest: plugin.manifest,
+  enabled: plugin.enabled,
+  status: plugin.status,
+});
 
 /**
  * Single-line integration seam for `apps/web/src/routes/_chat.tsx`.
@@ -109,7 +127,7 @@ export function M3PluginSlotHost() {
   const [busy, setBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
-  const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
+  const pluginFrames = useRef<PluginFrames>(new Map());
 
   const fetchPlugins = async () => {
     try {
@@ -154,8 +172,9 @@ export function M3PluginSlotHost() {
       ) {
         continue;
       }
-      const frame = iframeRefs.current.get(plugin.manifest.id);
-      frame?.contentWindow?.postMessage(message, "*");
+      for (const [frame, pluginId] of pluginFrames.current) {
+        if (pluginId === plugin.manifest.id) frame.contentWindow?.postMessage(message, "*");
+      }
     }
   };
 
@@ -163,7 +182,7 @@ export function M3PluginSlotHost() {
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (!isBridgeCommand(event.data)) return;
-      const senderPluginId = findPluginIdForFrameWindow(iframeRefs.current, event.source);
+      const senderPluginId = findPluginIdForFrameWindow(pluginFrames.current, event.source);
       if (senderPluginId === undefined) return;
       const msg = { ...event.data, pluginId: senderPluginId };
       const reply = (
@@ -194,7 +213,7 @@ export function M3PluginSlotHost() {
           });
           break;
         case "plugins:list":
-          reply({ ok: true, result: plugins });
+          reply({ ok: true, result: plugins.map(describePluginForPlugins) });
           break;
         case "toast:show": {
           const title = typeof msg.payload?.title === "string" ? msg.payload.title : msg.pluginId;
@@ -235,10 +254,8 @@ export function M3PluginSlotHost() {
   const activeTabPlugin = sidebarTabPlugins.find((p) => p.manifest.id === activeTabPluginId);
   const activeModalPlugin = modalPlugins.find((p) => p.manifest.id === activeModalPluginId);
 
-  const registerIframe = (pluginId: string) => (el: HTMLIFrameElement | null) => {
-    if (el) iframeRefs.current.set(pluginId, el);
-    else iframeRefs.current.delete(pluginId);
-  };
+  const registerIframe = (pluginId: string) => (frame: HTMLIFrameElement) =>
+    registerPluginFrame(pluginFrames.current, pluginId, frame);
 
   const handleInstall = async () => {
     const source = installSource.trim();

@@ -12,8 +12,13 @@ import {
   M3_PLUGIN_BRIDGE_VERSION,
 } from "./bridgeProtocol.ts";
 import { validatePluginManifest } from "./manifest.ts";
-import { handleM3PluginHttpRequest } from "./server/httpHandler.ts";
+import { handleM3PluginHttpRequest, type M3PluginContentAccess } from "./server/httpHandler.ts";
 import { buildSidecarEnvironment, PluginHostManager } from "./server/PluginHostManager.ts";
+
+const trustingContentAccess: M3PluginContentAccess = {
+  issue: async () => "cap",
+  verify: async () => "valid",
+};
 
 describe("m3/plugin-host", () => {
   it("validates static and sidecar plugin.json manifests and rejects path traversal", () => {
@@ -93,6 +98,12 @@ describe("m3/plugin-host", () => {
         T3CODE_AUTH_TOKEN: "t3_host",
         T3CODE_HOME: "/home/dev/.t3",
         OPENAI_API_KEY: "sk_host",
+        SSH_AUTH_SOCK: "/tmp/agent.sock",
+        HTTPS_PROXY: "http://proxy:8080",
+        no_proxy: "localhost",
+        NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+        SSL_CERT_FILE: "/etc/cert.pem",
+        SSL_CERT_DIR: "/etc/certs",
       },
       {
         pluginId: "demo",
@@ -105,6 +116,11 @@ describe("m3/plugin-host", () => {
       PATH: "/usr/bin",
       HOME: "/home/dev",
       LC_ALL: "en_US.UTF-8",
+      HTTPS_PROXY: "http://proxy:8080",
+      no_proxy: "localhost",
+      NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+      SSL_CERT_FILE: "/etc/cert.pem",
+      SSL_CERT_DIR: "/etc/certs",
       VIKUNJA_URL: "http://localhost:3456",
       PORT: "4321",
       M3_PLUGIN_PORT: "4321",
@@ -208,7 +224,7 @@ http.createServer((req, res) => {
       assert.isNull(body.hostSecret);
 
       const servePluginPage = (url: string) =>
-        handleM3PluginHttpRequest(manager, {
+        handleM3PluginHttpRequest(manager, trustingContentAccess, {
           method: "GET",
           url,
           headers: {},
@@ -216,8 +232,8 @@ http.createServer((req, res) => {
           readBytes: async () => new Uint8Array(0),
         });
       for (const url of [
-        "/api/m3-plugins/static/dashboard/index.html",
-        "/api/m3-plugins/sidecar/sidecar-demo/health",
+        "/api/m3-plugins/static/dashboard/cap/index.html",
+        "/api/m3-plugins/sidecar/sidecar-demo/cap/health",
       ]) {
         const page = await servePluginPage(url);
         assert.strictEqual(page.status, 200, url);
