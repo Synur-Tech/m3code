@@ -32,6 +32,7 @@ import {
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
+import { isPluginContentPath } from "../../../m3/plugin-host/server/httpHandler.ts";
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
@@ -383,6 +384,7 @@ const isSignedUrlRequest = (request: HttpServerRequest.HttpServerRequest) => {
     path.startsWith(`${WEBHOOK_ROUTE_PREFIX}/`) ||
     path.startsWith(`${ASSET_ROUTE_PREFIX}/`) ||
     path.startsWith(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`) ||
+    isPluginContentPath(path) ||
     // Gateway credentials ride in headers and prompts in bodies; the service traces its own spans.
     path.startsWith("/inference/")
   );

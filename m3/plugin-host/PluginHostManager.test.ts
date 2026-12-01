@@ -18,7 +18,17 @@ import { buildSidecarEnvironment, PluginHostManager } from "./server/PluginHostM
 const trustingContentAccess: M3PluginContentAccess = {
   issue: async () => "cap",
   verify: async () => "valid",
+  msUntilRenewal: async () => 1000,
 };
+
+const getPluginContent = (manager: PluginHostManager, url: string) =>
+  handleM3PluginHttpRequest(manager, trustingContentAccess, {
+    method: "GET",
+    url,
+    headers: {},
+    readText: async () => "",
+    readBytes: async () => new Uint8Array(0),
+  });
 
 describe("m3/plugin-host", () => {
   it("validates static and sidecar plugin.json manifests and rejects path traversal", () => {
@@ -100,6 +110,7 @@ describe("m3/plugin-host", () => {
         OPENAI_API_KEY: "sk_host",
         SSH_AUTH_SOCK: "/tmp/agent.sock",
         HTTPS_PROXY: "http://proxy:8080",
+        ALL_PROXY: "socks5://proxy:1080",
         no_proxy: "localhost",
         NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
         SSL_CERT_FILE: "/etc/cert.pem",
@@ -117,6 +128,7 @@ describe("m3/plugin-host", () => {
       HOME: "/home/dev",
       LC_ALL: "en_US.UTF-8",
       HTTPS_PROXY: "http://proxy:8080",
+      ALL_PROXY: "socks5://proxy:1080",
       no_proxy: "localhost",
       NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
       SSL_CERT_FILE: "/etc/cert.pem",
@@ -223,19 +235,11 @@ http.createServer((req, res) => {
       assert.strictEqual(body.greeting, "hello");
       assert.isNull(body.hostSecret);
 
-      const servePluginPage = (url: string) =>
-        handleM3PluginHttpRequest(manager, trustingContentAccess, {
-          method: "GET",
-          url,
-          headers: {},
-          readText: async () => "",
-          readBytes: async () => new Uint8Array(0),
-        });
       for (const url of [
         "/api/m3-plugins/static/dashboard/cap/index.html",
         "/api/m3-plugins/sidecar/sidecar-demo/cap/health",
       ]) {
-        const page = await servePluginPage(url);
+        const page = await getPluginContent(manager, url);
         assert.strictEqual(page.status, 200, url);
         assert.strictEqual(
           page.headers["content-security-policy"],
@@ -252,6 +256,22 @@ http.createServer((req, res) => {
     } finally {
       if (previousGithubToken === undefined) delete process.env.GITHUB_TOKEN;
       else process.env.GITHUB_TOKEN = previousGithubToken;
+      await manager.shutdown();
+      await NodeFSP.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("answers a malformed plugin id in a content path as a bad request", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-plugin-path-"));
+    const manager = new PluginHostManager({ m3HomeDir: tmpDir });
+    try {
+      for (const url of [
+        "/api/m3-plugins/static/%E0%A4%A/cap/index.html",
+        "/api/m3-plugins/sidecar/%/cap/tasks",
+      ]) {
+        assert.strictEqual((await getPluginContent(manager, url)).status, 400, url);
+      }
+    } finally {
       await manager.shutdown();
       await NodeFSP.rm(tmpDir, { recursive: true, force: true });
     }

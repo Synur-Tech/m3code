@@ -22,6 +22,7 @@ export type M3PluginCapabilityVerdict = "valid" | "invalid" | "other-plugin";
 export interface M3PluginContentAccess {
   readonly issue: (pluginId: string) => Promise<string>;
   readonly verify: (pluginId: string, capability: string) => Promise<M3PluginCapabilityVerdict>;
+  readonly msUntilRenewal: () => Promise<number>;
 }
 
 const M3_PLUGIN_API_PREFIX = "/api/m3-plugins";
@@ -48,12 +49,12 @@ const SIDECAR_PREFLIGHT_HEADERS = {
   "access-control-max-age": String(SIDECAR_PREFLIGHT_MAX_AGE_SECONDS),
 } as const;
 
+export function isPluginContentPath(pathname: string): boolean {
+  return pathname.startsWith(STATIC_CONTENT_PREFIX) || pathname.startsWith(SIDECAR_CONTENT_PREFIX);
+}
+
 export function requiresMaintainerSession(pathname: string): boolean {
-  return !(
-    pathname === M3_PLUGIN_SDK_PATH ||
-    pathname.startsWith(STATIC_CONTENT_PREFIX) ||
-    pathname.startsWith(SIDECAR_CONTENT_PREFIX)
-  );
+  return !(pathname === M3_PLUGIN_SDK_PATH || isPluginContentPath(pathname));
 }
 
 function jsonResponse(body: unknown, status = 200): M3PluginHttpResponse {
@@ -89,16 +90,24 @@ interface PluginContentPath {
   readonly subPath: string;
 }
 
-function parsePluginContentPath(pathname: string, prefix: string): PluginContentPath {
+function decodePathSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+function parsePluginContentPath(pathname: string, prefix: string): PluginContentPath | null {
   const [encodedPluginId = "", capability = "", ...subPathSegments] = pathname
     .slice(prefix.length)
     .split("/");
-  return {
-    pluginId: decodeURIComponent(encodedPluginId),
-    capability,
-    subPath: subPathSegments.join("/"),
-  };
+  const pluginId = decodePathSegment(encodedPluginId);
+  if (pluginId === null) return null;
+  return { pluginId, capability, subPath: subPathSegments.join("/") };
 }
+
+const malformedContentPathResponse = () => errorResponse("Malformed plugin content path.", 400);
 
 function withCapabilityInEntryUrl(entryUrl: string, pluginId: string, capability: string): string {
   const encodedPluginId = encodeURIComponent(pluginId);
@@ -193,10 +202,11 @@ export async function handleM3PluginHttpRequest(
 
   if (pathname === M3_PLUGIN_API_PREFIX && method === "GET") {
     const listing = await manager.list();
-    const plugins = await Promise.all(
-      listing.plugins.map((plugin) => withContentCapability(plugin, access)),
-    );
-    return jsonResponse({ ...listing, plugins });
+    const [plugins, capabilityRefreshAfterMs] = await Promise.all([
+      Promise.all(listing.plugins.map((plugin) => withContentCapability(plugin, access))),
+      access.msUntilRenewal(),
+    ]);
+    return jsonResponse({ ...listing, plugins, capabilityRefreshAfterMs });
   }
 
   if (pathname === M3_PLUGIN_SDK_PATH && method === "GET") {
@@ -267,6 +277,7 @@ export async function handleM3PluginHttpRequest(
 
   if (pathname.startsWith(STATIC_CONTENT_PREFIX) && method === "GET") {
     const content = parsePluginContentPath(pathname, STATIC_CONTENT_PREFIX);
+    if (content === null) return malformedContentPathResponse();
     const refusal = await refuseUnlessCapabilityValid(access, content);
     if (refusal) return refusal;
     const asset = await manager.resolveStaticAsset(
@@ -286,6 +297,7 @@ export async function handleM3PluginHttpRequest(
 
   if (pathname.startsWith(SIDECAR_CONTENT_PREFIX)) {
     const content = parsePluginContentPath(pathname, SIDECAR_CONTENT_PREFIX);
+    if (content === null) return malformedContentPathResponse();
     const refusal = await refuseUnlessCapabilityValid(access, content);
     if (refusal) return refusal;
     if (method === "OPTIONS") {

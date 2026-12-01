@@ -332,6 +332,7 @@ describe("signed URL requests", () => {
             HttpServerResponse.empty(),
           );
           yield* router.add("POST", `${WEBHOOK_ROUTE_PREFIX}/*`, HttpServerResponse.empty());
+          yield* router.add("*", "/api/m3-plugins/*", HttpServerResponse.empty());
           yield* router.add("GET", "/api/environment", HttpServerResponse.empty());
         }),
       ).pipe(Layer.provide(ServerHttp.layerUnloggedSignedRequests));
@@ -351,6 +352,8 @@ describe("signed URL requests", () => {
         HttpClientRequest.post(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/payload.signature?v=1`),
         HttpClientRequest.post(`${WEBHOOK_ROUTE_PREFIX}/task-1/webhook-token`),
         HttpClientRequest.head(`${ASSET_ROUTE_PREFIX}/payload.signature/image.png`),
+        HttpClientRequest.get("/api/m3-plugins/static/tasks/payload.signature/index.html"),
+        HttpClientRequest.post("/api/m3-plugins/sidecar/tasks/payload.signature/items"),
       ]) {
         expect((yield* client.execute(request)).status).toBe(204);
       }

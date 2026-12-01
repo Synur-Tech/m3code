@@ -41,10 +41,18 @@ const decodeClaims = (encodedPayload: string) => {
   }
 };
 
+const capabilityBucketStart = (now: number, bucketsAhead: number) =>
+  (Math.floor(now / M3_PLUGIN_CAPABILITY_BUCKET_MS) + bucketsAhead) *
+  M3_PLUGIN_CAPABILITY_BUCKET_MS;
+
+const msUntilCapabilityRenewal = Effect.fn("M3PluginRoute.msUntilCapabilityRenewal")(function* () {
+  const now = yield* Clock.currentTimeMillis;
+  return capabilityBucketStart(now, 1) - now;
+});
+
 const issueCapability = Effect.fn("M3PluginRoute.issueCapability")(function* (pluginId: string) {
   const now = yield* Clock.currentTimeMillis;
-  const expiresAt =
-    (Math.floor(now / M3_PLUGIN_CAPABILITY_BUCKET_MS) + 2) * M3_PLUGIN_CAPABILITY_BUCKET_MS;
+  const expiresAt = capabilityBucketStart(now, 2);
   const encodedPayload = base64UrlEncode(
     encodePluginContentClaims({ version: 1, kind: "m3-plugin-content", pluginId, expiresAt }),
   );
@@ -57,8 +65,10 @@ const verifyCapability = Effect.fn("M3PluginRoute.verifyCapability")(function* (
   pluginId: string,
   capability: string,
 ) {
-  const [encodedPayload, signature] = capability.split(".");
-  if (!encodedPayload || !signature) return "invalid" satisfies M3PluginCapabilityVerdict;
+  const [encodedPayload, signature, ...extraSegments] = capability.split(".");
+  if (!encodedPayload || !signature || extraSegments.length > 0) {
+    return "invalid" satisfies M3PluginCapabilityVerdict;
+  }
   const signer = yield* AssetSigner.AssetSigner;
   const isSigned = yield* signer.verify(encodedPayload, signature).pipe(
     Effect.tapError((cause) =>
@@ -94,6 +104,7 @@ export const routeLayer = Layer.unwrap(
       const access: M3PluginContentAccess = {
         issue: (pluginId) => runPromise(issueCapability(pluginId)),
         verify: (pluginId, capability) => runPromise(verifyCapability(pluginId, capability)),
+        msUntilRenewal: () => runPromise(msUntilCapabilityRenewal()),
       };
       const hasBody = request.method !== "GET" && request.method !== "HEAD";
       const rawBytes = hasBody
