@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { mergeProviderInstanceEnvironment } from "./instanceEnvironment.ts";
+import { mergeProviderInstanceEnvironment, usesClaudeBedrock } from "./instanceEnvironment.ts";
 
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([
@@ -158,4 +158,103 @@ describe("mergeProviderInstanceEnvironment", () => {
     }),
   );
 
+  it.effect(
+    "strips ambient host secrets by default while preserving explicit provider overrides and opt-out",
+    () =>
+      Effect.gen(function* () {
+        const baseEnv = {
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SECRET_KEY: "legacy-secret",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/abc",
+          AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.2/v2/credentials",
+          AWS_CONTAINER_AUTHORIZATION_TOKEN: "ecs-auth-token",
+          AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: "/var/run/secrets/ecs-token",
+          GITHUB_TOKEN: "ghp_secret",
+          T3CODE_DEV_AUTH_TOKEN: "dev-token",
+          MY_CUSTOM_PRIVATE_KEY: "priv",
+          OPENCODE_SERVER_PASSWORD: "opencode-local-password",
+        };
+
+        const sanitized = yield* mergeProviderInstanceEnvironment(
+          [{ name: "GITHUB_TOKEN", value: "explicit-token", sensitive: true }],
+          baseEnv,
+        );
+        expect(sanitized).toEqual({
+          PATH: "/bin",
+          GITHUB_TOKEN: "explicit-token",
+          OPENCODE_SERVER_PASSWORD: "opencode-local-password",
+        });
+
+        const unsanitized = yield* mergeProviderInstanceEnvironment(undefined, baseEnv, {
+          sanitize: false,
+        });
+        expect(unsanitized).toEqual(baseEnv);
+      }),
+  );
+
+  it.effect(
+    "strips AWS credentials by default even when CLAUDE_CODE_USE_BEDROCK is set, and preserves them only with preserveAws",
+    () =>
+      Effect.gen(function* () {
+        const awsBaseEnv = {
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SESSION_TOKEN: "session-token",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          GITHUB_TOKEN: "ghp_secret",
+          T3CODE_DEV_AUTH_TOKEN: "dev-token",
+        };
+        const bedrockHostEnv = {
+          ...awsBaseEnv,
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        };
+
+        // Non-Claude providers do not pass preserveAws, so AWS_* keys stay stripped even when
+        // CLAUDE_CODE_USE_BEDROCK=1 is present on the host.
+        const defaultNonClaude = yield* mergeProviderInstanceEnvironment(undefined, bedrockHostEnv);
+        expect(defaultNonClaude).toEqual({
+          PATH: "/bin",
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        });
+
+        const fromBase = yield* mergeProviderInstanceEnvironment(undefined, bedrockHostEnv, {
+          preserveAws: usesClaudeBedrock(bedrockHostEnv),
+        });
+        expect(fromBase).toEqual({
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SESSION_TOKEN: "session-token",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        });
+
+        const bedrockInstanceEnv = [
+          { name: "CLAUDE_CODE_USE_BEDROCK", value: "true", sensitive: false },
+        ] as const;
+        const fromProviderEnv = yield* mergeProviderInstanceEnvironment(
+          bedrockInstanceEnv,
+          awsBaseEnv,
+          {
+            preserveAws: usesClaudeBedrock(awsBaseEnv, bedrockInstanceEnv),
+          },
+        );
+        expect(fromProviderEnv).toEqual({
+          PATH: "/bin",
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          AWS_SESSION_TOKEN: "session-token",
+          AWS_BEARER_TOKEN_BEDROCK: "bedrock-token",
+          AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/token",
+          CLAUDE_CODE_USE_BEDROCK: "true",
+        });
+      }),
+  );
 });

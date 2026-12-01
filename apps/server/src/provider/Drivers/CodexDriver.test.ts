@@ -537,7 +537,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
               path === binaryPath ? Effect.succeed(fixture.realPath) : fs.realPath(path),
           }),
         );
-        expect((yield* instance.snapshot.resolveMaintenance()).update?.env).toEqual({
+        expect((yield* instance.snapshot.resolveMaintenance()).update?.env).toMatchObject({
           CODEX_HOME: fixture.home,
         });
       }

@@ -4,7 +4,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  mergeProviderInstanceEnvironment,
+  usesClaudeBedrock,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -79,9 +82,25 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (M3 Code itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
-  const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
-  const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, undefined, environment))
-    .CLAUDE_CODE_ENTRYPOINT;
+  const unsanitizedForSettings = yield* mergeProviderInstanceEnvironment(
+    instanceEnvironment,
+    baseEnvironment,
+    { sanitize: false },
+  );
+  const settingsEnv = yield* readClaudeSettingsEnv(config, undefined, unsanitizedForSettings);
+  const settingsBedrockEnv =
+    settingsEnv.CLAUDE_CODE_USE_BEDROCK === undefined ||
+    settingsEnv.CLAUDE_CODE_USE_BEDROCK === null
+      ? undefined
+      : { CLAUDE_CODE_USE_BEDROCK: String(settingsEnv.CLAUDE_CODE_USE_BEDROCK) };
+  const environment = yield* mergeProviderInstanceEnvironment(
+    instanceEnvironment,
+    baseEnvironment,
+    {
+      preserveAws: usesClaudeBedrock(baseEnvironment, instanceEnvironment, settingsBedrockEnv),
+    },
+  );
+  const settingsEntrypoint = settingsEnv.CLAUDE_CODE_ENTRYPOINT;
   return settingsEntrypoint
     ? { ...environment, CLAUDE_CODE_ENTRYPOINT: settingsEntrypoint }
     : environment;

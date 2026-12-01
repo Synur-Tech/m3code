@@ -204,6 +204,7 @@ export const layerSettingsWatcher = (
       const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
       const serverSettings = yield* Settings.ServerSettingsService;
       let secretProviders = initialSettings && vaultConfigs(initialSettings);
+      let sanitizeProviderEnvironment = initialSettings?.sanitizeProviderEnvironment;
       yield* settingsChanges.pipe(
         Stream.runForEach(() =>
           // The subscription predates the seed read, so a queued change can be
@@ -211,7 +212,14 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                const configMap = deriveProviderInstanceConfigMap(current);
+                yield* mutator.reconcile(configMap);
+                if (sanitizeProviderEnvironment !== current.sanitizeProviderEnvironment) {
+                  sanitizeProviderEnvironment = current.sanitizeProviderEnvironment;
+                  yield* mutator.rebuild(
+                    Object.keys(configMap).map((instanceId) => ProviderInstanceId.make(instanceId)),
+                  );
+                }
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);

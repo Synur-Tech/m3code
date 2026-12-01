@@ -69,7 +69,11 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  mergeProviderInstanceEnvironment,
+  sanitizeHostEnvironment,
+  usesClaudeBedrock,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
@@ -327,6 +331,8 @@ interface TerminalSessionState {
   hasRunningSubprocess: boolean;
   childCommandLabel: string | null;
   runtimeEnv: Record<string, string> | null;
+  sanitizeBaseEnv: boolean;
+  preserveAwsBaseEnv: boolean;
   stopOnSettle: boolean;
   startupError: string | null;
 }
@@ -1652,9 +1658,14 @@ function createTerminalSpawnEnv(
   platform: NodeJS.Platform,
   home: string,
   threadId: string,
+  sanitizeBaseEnv = false,
+  preserveAwsBaseEnv = false,
 ): NodeJS.ProcessEnv {
+  const effectiveBaseEnv = sanitizeBaseEnv
+    ? sanitizeHostEnvironment(baseEnv, { preserveAws: preserveAwsBaseEnv })
+    : baseEnv;
   const spawnEnv: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
+  for (const [key, value] of Object.entries(effectiveBaseEnv)) {
     if (value === undefined) continue;
     if (shouldExcludeTerminalEnvKey(key)) continue;
     if (platform === "win32") {
@@ -1741,6 +1752,12 @@ interface TerminalManagerOptions {
     Record<string, string>,
     TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
   >;
+  shouldSanitizeProviderEnvironment?: () => Effect.Effect<boolean>;
+  shouldPreserveAwsForProviderInstance?: (
+    providerInstanceId: string,
+    baseEnv: NodeJS.ProcessEnv,
+    runtimeEnv: Record<string, string> | undefined,
+  ) => Effect.Effect<boolean>;
 }
 
 export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
@@ -1761,7 +1778,11 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {}, {
+    sanitize: settings.sanitizeProviderEnvironment,
+    preserveAws:
+      instance.driver === "claudeAgent" && usesClaudeBedrock(input.env ?? {}, instance.environment),
+  });
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {
@@ -1819,6 +1840,23 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
+    shouldSanitizeProviderEnvironment: () =>
+      serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.sanitizeProviderEnvironment),
+        Effect.orElseSucceed(() => true),
+      ),
+    shouldPreserveAwsForProviderInstance: (rawProviderInstanceId, hostEnv, runtimeEnv) =>
+      serverSettings.getSettings.pipe(
+        Effect.map((settings) => {
+          const instance =
+            deriveConfigMap(settings)[ProviderInstanceId.make(rawProviderInstanceId)];
+          return (
+            instance?.driver === "claudeAgent" &&
+            usesClaudeBedrock(hostEnv, instance.environment, runtimeEnv)
+          );
+        }),
+        Effect.orElseSucceed(() => false),
+      ),
   });
 });
 
@@ -2789,10 +2827,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (!candidate) {
       return yield* (
         lastError ??
-          new PtyAdapter.PtySpawnError({
-            adapter: "terminal-manager",
-            attemptedShells: [],
-          })
+        new PtyAdapter.PtySpawnError({
+          adapter: "terminal-manager",
+          attemptedShells: [],
+        })
       );
     }
 
@@ -2910,6 +2948,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           platform,
           yield* HostProcess.HomeDirectory,
           session.threadId,
+          session.sanitizeBaseEnv,
+          session.preserveAwsBaseEnv,
         );
         // Append managed install directories so agent commands resolve without shadowing user/system tools.
         if (
@@ -3313,6 +3353,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
     const input = withSharedGrid(sessionKey, requestedInput);
+    const nextSanitizeBaseEnv =
+      input.providerInstanceId !== undefined
+        ? yield* options.shouldSanitizeProviderEnvironment
+            ? options.shouldSanitizeProviderEnvironment()
+            : Effect.succeed(true)
+        : false;
+    const nextPreserveAwsBaseEnv =
+      nextSanitizeBaseEnv && input.providerInstanceId !== undefined
+        ? yield* options.shouldPreserveAwsForProviderInstance
+            ? options.shouldPreserveAwsForProviderInstance(
+                input.providerInstanceId,
+                baseEnv,
+                input.env,
+              )
+            : Effect.succeed(false)
+        : false;
     const existing = yield* getSession(input.threadId, terminalId);
     if (Option.isNone(existing)) {
       yield* flushPersist(input.threadId, terminalId);
@@ -3354,6 +3410,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         hasRunningSubprocess: false,
         childCommandLabel: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
+        sanitizeBaseEnv: nextSanitizeBaseEnv,
+        preserveAwsBaseEnv: nextPreserveAwsBaseEnv,
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
       };
@@ -3386,7 +3444,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const currentRuntimeEnv = liveSession.runtimeEnv;
     const targetCols = input.cols ?? liveSession.cols;
     const targetRows = input.rows ?? liveSession.rows;
-    const runtimeEnvChanged = !Equal.equals(currentRuntimeEnv, nextRuntimeEnv);
+    const runtimeEnvChanged =
+      !Equal.equals(currentRuntimeEnv, nextRuntimeEnv) ||
+      liveSession.sanitizeBaseEnv !== nextSanitizeBaseEnv ||
+      liveSession.preserveAwsBaseEnv !== nextPreserveAwsBaseEnv;
     const nextWorktreePath =
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
     const launchContextChanged =
@@ -3399,6 +3460,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.cwd = input.cwd;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.runtimeEnv = nextRuntimeEnv;
+      liveSession.sanitizeBaseEnv = nextSanitizeBaseEnv;
+      liveSession.preserveAwsBaseEnv = nextPreserveAwsBaseEnv;
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
@@ -3407,6 +3470,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
     } else if (liveSession.status === "exited" || liveSession.status === "error") {
       liveSession.runtimeEnv = nextRuntimeEnv;
+      liveSession.sanitizeBaseEnv = nextSanitizeBaseEnv;
+      liveSession.preserveAwsBaseEnv = nextPreserveAwsBaseEnv;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";

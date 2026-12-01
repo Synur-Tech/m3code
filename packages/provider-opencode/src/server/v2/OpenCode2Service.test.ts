@@ -46,6 +46,11 @@ it.layer(NodeServices.layer)("replaceOutdatedService", (it) => {
             serverUrl,
             environment,
           }).pipe(
+            Effect.provideService(HostProcess.Environment, {
+              PATH: binDirectory,
+              GITHUB_TOKEN: "ghp_host_secret",
+              OPENCODE_SERVER_PASSWORD: "keep-password",
+            }),
             Effect.provideService(
               OpenCodeRuntime.OpenCodeRuntime,
               runtimeWithBinaryVersion(binary),
@@ -89,8 +94,20 @@ it.layer(NodeServices.layer)("replaceOutdatedService", (it) => {
         expect(service.ensure).toHaveBeenCalledWith({
           file,
           command: [path.join(binDirectory, "opencode"), "serve", "--service"],
-          env: { ...environment, PATH: "/nowhere", ELECTRON_RUN_AS_NODE: undefined },
+          env: {
+            ...environment,
+            PATH: "/nowhere",
+            GITHUB_TOKEN: undefined,
+            ELECTRON_RUN_AS_NODE: undefined,
+          },
         });
+        const spawnEnv = service.ensure.mock.calls[0]?.[0]?.env as Record<
+          string,
+          string | undefined
+        >;
+        expect(spawnEnv).toBeDefined();
+        expect(Object.hasOwn(spawnEnv, "GITHUB_TOKEN")).toBe(true);
+        expect(spawnEnv.GITHUB_TOKEN).toBeUndefined();
       }),
   );
 });

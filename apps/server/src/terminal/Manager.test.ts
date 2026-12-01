@@ -264,6 +264,12 @@ interface CreateManagerOptions {
   resolveProviderInstanceEnvironment?: Parameters<
     typeof TerminalManager.makeWithOptions
   >[0]["resolveProviderInstanceEnvironment"];
+  shouldSanitizeProviderEnvironment?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["shouldSanitizeProviderEnvironment"];
+  shouldPreserveAwsForProviderInstance?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["shouldPreserveAwsForProviderInstance"];
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
 }
@@ -318,6 +324,14 @@ const createManager = (
           : {}),
         ...(options.resolveProviderInstanceEnvironment !== undefined
           ? { resolveProviderInstanceEnvironment: options.resolveProviderInstanceEnvironment }
+          : {}),
+        ...(options.shouldSanitizeProviderEnvironment !== undefined
+          ? { shouldSanitizeProviderEnvironment: options.shouldSanitizeProviderEnvironment }
+          : {}),
+        ...(options.shouldPreserveAwsForProviderInstance !== undefined
+          ? {
+              shouldPreserveAwsForProviderInstance: options.shouldPreserveAwsForProviderInstance,
+            }
           : {}),
         ...(options.managedBinaryCacheDir === undefined
           ? {}
@@ -2870,12 +2884,18 @@ it.layer(
     Effect.gen(function* () {
       const providerInstanceId = ProviderInstanceId.make("codex_work");
       const { manager, ptyAdapter } = yield* createManager(5, {
-        env: { T3CODE_SECRET: "server-only" },
+        env: {
+          T3CODE_SECRET: "server-only",
+          AWS_ACCESS_KEY_ID: "AKIAHOST",
+          NPM_TOKEN: "npm_host",
+          GITHUB_TOKEN: "ghp_host",
+        },
         resolveProviderInstanceEnvironment: (requestedId, env) =>
           Effect.succeed({
             ...env,
             PROVIDER_SECRET: requestedId === providerInstanceId ? "secret-value" : "wrong",
             CODEX_HOME: "/accounts/codex-work",
+            GITHUB_TOKEN: "ghp_override",
           }),
       });
 
@@ -2886,10 +2906,74 @@ it.layer(
       expect(ptyAdapter.spawnInputs[0]?.env.PROVIDER_SECRET).toBe("secret-value");
       expect(ptyAdapter.spawnInputs[0]?.env.CODEX_HOME).toBe("/accounts/codex-work");
       expect(ptyAdapter.spawnInputs[0]?.env.CLIENT_FLAG).toBe("1");
+      expect(ptyAdapter.spawnInputs[0]?.env.GITHUB_TOKEN).toBe("ghp_override");
       expect(ptyAdapter.spawnInputs[0]?.env.T3CODE_SECRET).toBeUndefined();
+      expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBeUndefined();
+      expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBeUndefined();
       expect(snapshot).not.toHaveProperty("env");
       expect(snapshot).not.toHaveProperty("providerInstanceId");
     }),
+  );
+
+  it.effect(
+    "preserves ambient base env secrets for provider terminals when sanitization is disabled",
+    () =>
+      Effect.gen(function* () {
+        const providerInstanceId = ProviderInstanceId.make("codex_work");
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: {
+            AWS_ACCESS_KEY_ID: "AKIAHOST",
+            NPM_TOKEN: "npm_host",
+          },
+          shouldSanitizeProviderEnvironment: () => Effect.succeed(false),
+          resolveProviderInstanceEnvironment: (_requestedId, env) => Effect.succeed({ ...env }),
+        });
+
+        yield* manager.open(openInput({ providerInstanceId }));
+
+        expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
+        expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBe("npm_host");
+      }),
+  );
+
+  it.effect(
+    "preserves AWS host credentials only for Claude Bedrock terminals, not non-Claude provider terminals",
+    () =>
+      Effect.gen(function* () {
+        const codexInstanceId = ProviderInstanceId.make("codex_work");
+        const claudeInstanceId = ProviderInstanceId.make("claude_bedrock");
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: {
+            CLAUDE_CODE_USE_BEDROCK: "1",
+            AWS_ACCESS_KEY_ID: "AKIAHOST",
+            AWS_SECRET_ACCESS_KEY: "aws-secret",
+            GITHUB_TOKEN: "ghp_host",
+            NPM_TOKEN: "npm_host",
+          },
+          resolveProviderInstanceEnvironment: (_requestedId, env) => Effect.succeed({ ...env }),
+          shouldPreserveAwsForProviderInstance: (requestedId) =>
+            Effect.succeed(requestedId === claudeInstanceId),
+        });
+
+        yield* manager.open(
+          openInput({ terminalId: "codex-term", providerInstanceId: codexInstanceId }),
+        );
+        yield* manager.open(
+          openInput({ terminalId: "claude-term", providerInstanceId: claudeInstanceId }),
+        );
+
+        // Codex terminal strips AWS_* even though CLAUDE_CODE_USE_BEDROCK=1 is in host env.
+        expect(ptyAdapter.spawnInputs[0]?.env.AWS_ACCESS_KEY_ID).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[0]?.env.AWS_SECRET_ACCESS_KEY).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[0]?.env.GITHUB_TOKEN).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[0]?.env.NPM_TOKEN).toBeUndefined();
+
+        // Claude Bedrock terminal preserves AWS_* while still stripping non-AWS ambient secrets.
+        expect(ptyAdapter.spawnInputs[1]?.env.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
+        expect(ptyAdapter.spawnInputs[1]?.env.AWS_SECRET_ACCESS_KEY).toBe("aws-secret");
+        expect(ptyAdapter.spawnInputs[1]?.env.GITHUB_TOKEN).toBeUndefined();
+        expect(ptyAdapter.spawnInputs[1]?.env.NPM_TOKEN).toBeUndefined();
+      }),
   );
 
   it.effect("expands a provider home named in any case on Windows", () =>

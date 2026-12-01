@@ -94,6 +94,7 @@ function makeCodexMaintenanceResolver(sharedHomePath: string) {
       isCommandPath: (commandPath) => codexStandaloneHome(commandPath) !== null,
       requiresCommandPath: true,
       env: (context) => ({
+        ...context.env,
         CODEX_HOME:
           codexStandaloneHome(context.realCommandPath) ??
           codexStandaloneHome(context.resolvedCommandPath) ??

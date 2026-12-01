@@ -100,4 +100,44 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toBe("custom");
       }),
   );
+
+  it.effect(
+    "preserves AWS credentials for Claude only when CLAUDE_CODE_USE_BEDROCK is enabled in host, instance, or settings.json",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-bedrock-",
+        });
+        const host = {
+          AWS_ACCESS_KEY_ID: "AKIAHOST",
+          AWS_SECRET_ACCESS_KEY: "secret",
+          GITHUB_TOKEN: "ghp_host",
+          KEEP: "1",
+        };
+
+        const withoutBedrock = yield* mergeClaudeProcessEnvironment({ homePath }, undefined, host);
+        expect(withoutBedrock.AWS_ACCESS_KEY_ID).toBeUndefined();
+        expect(withoutBedrock.GITHUB_TOKEN).toBeUndefined();
+        expect(withoutBedrock.KEEP).toBe("1");
+
+        const fromHost = yield* mergeClaudeProcessEnvironment({ homePath }, undefined, {
+          ...host,
+          CLAUDE_CODE_USE_BEDROCK: "1",
+        });
+        expect(fromHost.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
+        expect(fromHost.AWS_SECRET_ACCESS_KEY).toBe("secret");
+        expect(fromHost.GITHUB_TOKEN).toBeUndefined();
+
+        yield* fileSystem.writeFileString(
+          path.join(homePath, "settings.json"),
+          JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: "1" } }),
+        );
+        const fromSettings = yield* mergeClaudeProcessEnvironment({ homePath }, undefined, host);
+        expect(fromSettings.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
+        expect(fromSettings.AWS_SECRET_ACCESS_KEY).toBe("secret");
+        expect(fromSettings.GITHUB_TOKEN).toBeUndefined();
+      }),
+  );
 });
