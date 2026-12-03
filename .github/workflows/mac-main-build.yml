@@ -1,0 +1,151 @@
+name: macOS Main Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: mac-main-build-${{ github.ref }}
+  # Queue instead of cancel so a rerun of an older run can never kill the current tip's build.
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build macOS arm64 (unsigned)
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    # Install and build run third-party lifecycle scripts, so this job never holds a write token.
+    permissions:
+      contents: read
+    outputs:
+      asset_name: ${{ steps.assets.outputs.asset_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Ensure Rust >= 1.95
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            rustup update stable --no-self-update
+          fi
+          rustc --version
+
+      - name: Build unsigned macOS arm64 bundle
+        run: vp run dist:desktop:dmg:arm64
+
+      - name: Prepare rolling release assets
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:10}"
+          asset_name="M3-Code-arm64-${short_sha}.zip"
+          zip_file="$(find release -maxdepth 1 -name '*-arm64.zip' | head -n 1)"
+          test -n "$zip_file"
+          cp "$zip_file" "release/${asset_name}"
+          version="$(jq -r '.version' apps/desktop/package.json)"
+          jq -n \
+            --arg sha "${GITHUB_SHA}" \
+            --arg version "$version" \
+            --arg asset "$asset_name" \
+            --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{sha: $sha, version: $version, asset: $asset, builtAt: $builtAt}' \
+            > release/latest-main.json
+          echo "asset_name=${asset_name}" >> "$GITHUB_OUTPUT"
+        id: assets
+
+      - name: Upload rolling release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-main-arm64
+          path: |
+            release/${{ steps.assets.outputs.asset_name }}
+            release/latest-main.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+          # The ZIP is already compressed.
+          compression-level: 0
+
+  publish:
+    name: Publish rolling main-latest prerelease
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download rolling release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-main-arm64
+          path: release
+
+      - name: Publish rolling main-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSET_NAME: ${{ needs.build.outputs.asset_name }}
+        run: |
+          set -euo pipefail
+          TAG="main-latest"
+          NOTES="Rolling unsigned macOS Apple Silicon build from \`main\` (\`${GITHUB_SHA:0:10}\`)."
+
+          # A rerun of an older run must not move the manifest backwards and downgrade clients.
+          # Returns 0 when this commit is the main tip, 1 when it is not; a failed lookup fails the job.
+          is_main_tip() {
+            local main_tip
+            if ! main_tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)" || [ -z "$main_tip" ]; then
+              echo "::error::Could not resolve the main tip; refusing to guess whether to publish latest-main.json."
+              exit 1
+            fi
+            if [ "$main_tip" != "$GITHUB_SHA" ]; then
+              echo "::notice::${GITHUB_SHA:0:10} is no longer the main tip (${main_tip:0:10}); skipping latest-main.json publish."
+              return 1
+            fi
+          }
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Reuse an existing commit-stamped ZIP on same-commit reruns so live manifests never break,
+            # but only a fully uploaded one: a failed upload leaves a same-named "starter" asset behind.
+            existing_zip="$(gh release view "$TAG" --json assets --jq \
+              '[.assets[] | select(.name == env.ASSET_NAME)] | first
+                | if . == null then "missing"
+                  elif .state == "uploaded" and .size > 0 then "complete"
+                  else "incomplete" end')"
+            if [ "$existing_zip" = "incomplete" ]; then
+              gh release delete-asset "$TAG" "$ASSET_NAME" --yes
+            fi
+            if [ "$existing_zip" != "complete" ]; then
+              gh release upload "$TAG" "release/${ASSET_NAME}"
+            fi
+            if ! is_main_tip; then
+              exit 0
+            fi
+            gh release upload "$TAG" release/latest-main.json --clobber
+            gh release edit "$TAG" --draft=false --target "$GITHUB_SHA" --notes "$NOTES"
+          else
+            if ! is_main_tip; then
+              exit 0
+            fi
+            gh release create "$TAG" "release/${ASSET_NAME}" release/latest-main.json \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "M3 Code (main latest)" \
+              --notes "$NOTES"
+          fi
+
+          # Protect the current manifest's ZIP and keep the 3 newest prior commit-stamped ZIPs.
+          stale_assets="$(gh release view "$TAG" --json assets --jq \
+            '[.assets[] | select(.name != env.ASSET_NAME and (.name | test("^M3-Code-arm64-[0-9a-f]+\\.zip$")))] | sort_by(.updatedAt) | reverse | .[3:] | .[].name')"
+          for old_asset in $stale_assets; do
+            gh release delete-asset "$TAG" "$old_asset" --yes || true
+          done
