@@ -160,3 +160,36 @@ it("ignores a listing that resolves after a newer one", async () => {
 
   expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap-new/index.html");
 });
+
+it("cancels a pending renewal timer when another refresh starts", async () => {
+  using _timers = fakeTimers();
+  let resolveSecond: ((response: Response) => void) | undefined;
+  let call = 0;
+  const fetchListing = vi.fn(() => {
+    call += 1;
+    if (call === 1) {
+      return Promise.resolve(new Response(JSON.stringify(listing("/cap-1/index.html"))));
+    }
+    if (call === 2) {
+      return new Promise<Response>((resolve) => {
+        resolveSecond = resolve;
+      });
+    }
+    return Promise.resolve(new Response(null, { status: 503 }));
+  });
+  using _fetch = stubGlobal("fetch", fetchListing);
+  await using screen = await render(<Probe />, { router: false });
+  await flush();
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap-1/index.html");
+
+  await act(() => vi.advanceTimersByTimeAsync(RENEWAL_MS - 10));
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(fetchListing).toHaveBeenCalledTimes(2);
+
+  await act(() => vi.advanceTimersByTimeAsync(20));
+  expect(fetchListing).toHaveBeenCalledTimes(2);
+
+  resolveSecond!(new Response(JSON.stringify(listing("/cap-2/index.html"))));
+  await flush();
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("/cap-2/index.html");
+});

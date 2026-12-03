@@ -141,10 +141,11 @@ export function useRenewingPluginList() {
 
   const refreshPlugins = async () => {
     const state = renewal.current;
+    window.clearTimeout(state.timer);
+    state.timer = undefined;
     const request = ++state.latestRequest;
     const listing = await fetchPluginListing();
     if (state.isStopped || request !== state.latestRequest) return;
-    window.clearTimeout(state.timer);
     if (listing === null) {
       state.retryDelayMs = nextListingRetryDelay(state.retryDelayMs);
       state.timer = window.setTimeout(() => void refreshPlugins(), state.retryDelayMs);
