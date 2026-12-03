@@ -600,11 +600,7 @@ function InferenceModelImages({
         <>
           {" "}
           <Button size="xs" variant="ghost" disabled={checking} onClick={() => void runCheck()}>
-            {checking
-              ? gt`Checking images`
-              : image
-                ? gt`Check images again`
-                : gt`Check images`}
+            {checking ? gt`Checking images` : image ? gt`Check images again` : gt`Check images`}
           </Button>
         </>
       ) : null}

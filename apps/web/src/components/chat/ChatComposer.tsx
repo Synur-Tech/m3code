@@ -4359,7 +4359,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     compact={isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
                     pendingAction={pendingPrimaryAction}
-                    isRunning={(phase === "running" || phase === "connecting") && !commandRunsLocally}
+                    isRunning={
+                      (phase === "running" || phase === "connecting") && !commandRunsLocally
+                    }
                     canInterrupt={canInterrupt}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}

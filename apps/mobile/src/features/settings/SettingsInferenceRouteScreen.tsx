@@ -256,11 +256,7 @@ function ProbeFreshness(props: { readonly checkedAt: string; readonly probeInter
   const label = useSyncExternalStore(subscribe, readLabel, readLabel);
   const stale = useSyncExternalStore(subscribe, readStale, readStale);
   if (label === null) return null;
-  return stale ? (
-    <Detail warning>{gt`${{ label }}, overdue`}</Detail>
-  ) : (
-    <Detail>{label}</Detail>
-  );
+  return stale ? <Detail warning>{gt`${{ label }}, overdue`}</Detail> : <Detail>{label}</Detail>;
 }
 
 function RequestHealth(props: {

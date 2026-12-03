@@ -242,8 +242,7 @@ describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
     [
       "a host environment fallback in an unreviewed file",
       {
-        "apps/server/src/provider/NewProvider.ts":
-          "spawn(cli, [], { env: env ?? process.env });\n",
+        "apps/server/src/provider/NewProvider.ts": "spawn(cli, [], { env: env ?? process.env });\n",
       },
       "apps/server/src/provider/NewProvider.ts",
     ],

@@ -123,14 +123,7 @@ describe("ForwardCompatibleUnionArray", () => {
 
 describe("isValidGitBranchName", () => {
   it("accepts what git check-ref-format --branch accepts", () => {
-    for (const name of [
-      "fix/login",
-      "topic\u00a0",
-      "\u00a0",
-      "a@b",
-      "feature/x-y_z.1",
-      "日本/ü",
-    ]) {
+    for (const name of ["fix/login", "topic\u00a0", "\u00a0", "a@b", "feature/x-y_z.1", "日本/ü"]) {
       expect(isValidGitBranchName(name), name).toBe(true);
     }
   });

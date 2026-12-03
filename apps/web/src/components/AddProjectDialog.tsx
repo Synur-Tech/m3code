@@ -452,9 +452,7 @@ function FolderStep({
     <>
       <Input
         id={`${id}-path`}
-        aria-label={
-          label === null ? gt`Folder on the new machine` : gt`Folder on ${{ label }}`
-        }
+        aria-label={label === null ? gt`Folder on the new machine` : gt`Folder on ${{ label }}`}
         value={path}
         onChange={(event) => {
           setPathOverride(resolvePastedPath(path, event.target.value));

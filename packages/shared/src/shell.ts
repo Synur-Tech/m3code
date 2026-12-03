@@ -952,7 +952,10 @@ const resolveCommandPathForPlatform = Effect.fn("shell.resolveCommandPathForPlat
   return resolvedPath;
 });
 
-export const resolveCommandPath = Effect.fn("shell.resolveCommandPath")(function* (command: string, options: CommandAvailabilityOptions = {}) {
+export const resolveCommandPath = Effect.fn("shell.resolveCommandPath")(function* (
+  command: string,
+  options: CommandAvailabilityOptions = {},
+) {
   return yield* resolveCommandPathForPlatform(command, {
     env: options.env ?? (yield* HostProcess.Environment),
     platform: yield* HostProcess.Platform,

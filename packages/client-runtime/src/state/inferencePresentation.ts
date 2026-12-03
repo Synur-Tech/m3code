@@ -397,9 +397,7 @@ export function formatLastInferenceRequest(
   last: InferenceThreadLastRequest,
   resolve: M = mFallback,
 ): string {
-  return resolve(
-    msg`Last request: ${{ measures: formatLastInferenceRequestMeasures(last) }}`,
-  );
+  return resolve(msg`Last request: ${{ measures: formatLastInferenceRequestMeasures(last) }}`);
 }
 
 /** "12.3K prompt tokens (80% cached) · TTFT 1.2 s · 35 tok/s · waited 0.4 s" */

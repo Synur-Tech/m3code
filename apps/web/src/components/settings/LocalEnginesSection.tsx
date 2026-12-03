@@ -311,9 +311,7 @@ export function LocalEnginesSection({
         ) : null}
         {sortedEngines.length === 0 ? (
           <SettingsRow
-            title={
-              loading ? gt`Scanning local model engines...` : gt`No local engine data yet.`
-            }
+            title={loading ? gt`Scanning local model engines...` : gt`No local engine data yet.`}
             description={gt`Click Refresh to detect Ollama, llama.cpp, MLX, LM Studio, vLLM, SGLang, and Omega on this environment.`}
           />
         ) : (
@@ -525,10 +523,7 @@ export function LocalEnginesSection({
               setNotice({ tone: "info", text: res.value.message });
               return { ok: true, message: res.value.message };
             }
-            const errMsg = formatCommandError(
-              res,
-              gt`Failed to ${{ action }} ${{ model }}.`,
-            );
+            const errMsg = formatCommandError(res, gt`Failed to ${{ action }} ${{ model }}.`);
             setNotice({ tone: "error", text: errMsg });
             return { ok: false, message: errMsg };
           }}
