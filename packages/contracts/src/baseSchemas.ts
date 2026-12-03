@@ -66,7 +66,7 @@ export const GitRefName = Schema.String.pipe(
   ),
 ).check(isNonBlankGitRefName);
 
-const REF_SPECIAL_CHARACTERS: ReadonlySet<string> = new Set([..." ~^:?*[\\"]);
+const REF_SPECIAL_CHARACTERS: ReadonlySet<string> = new Set(" ~^:?*[\\");
 
 function isForbiddenRefCharacter(character: string): boolean {
   const code = character.charCodeAt(0);

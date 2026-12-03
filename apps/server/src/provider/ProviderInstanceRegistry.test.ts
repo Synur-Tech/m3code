@@ -855,7 +855,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           homePath: fixtures.claudeHomePath,
         }),
       };
-      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+      const { registry } = yield* makeProviderInstanceRegistry({
         drivers: [ClaudeDriver],
         configMap: { [instanceId]: entry },
       }).pipe(Effect.provideService(HttpClient.HttpClient, client));
