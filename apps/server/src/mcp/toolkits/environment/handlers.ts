@@ -8,9 +8,11 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
-import * as NodeCrypto from "node:crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceMonitor/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -130,6 +132,7 @@ const referencedByServer = (server: McpServerInput) =>
   ]);
 
 const ENVIRONMENT_REFERENCES_KEY = "mcp-environment-references";
+const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const ENVIRONMENT_REFERENCES_REFUSED = {
   declined:
     "The person declined to give this MCP server environment variables from this machine. Nothing was saved.",
@@ -155,10 +158,15 @@ const approveEnvironmentReferences = Effect.fn("EnvironmentToolkit.approveEnviro
     const target = write.server.command ?? write.server.url;
     // Without either, the write is refused as invalid before anything is saved.
     if (variables.length === 0 || target === undefined) return;
+    const digester = yield* Digest.Digest;
+    const encoded = yield* encodeJsonString(write).pipe(Effect.mapError(unavailable));
+    const state = yield* digester
+      .digest(Digest.sha256, new TextEncoder().encode(encoded))
+      .pipe(Effect.map(Hex.encode), Effect.mapError(unavailable));
     const answer = yield* McpClientInput.askApproval({
       key: ENVIRONMENT_REFERENCES_KEY,
-      state: NodeCrypto.createHash("sha256").update(JSON.stringify(write)).digest("hex"),
-      message: `Let the agent save MCP server ${JSON.stringify(write.name)} (${JSON.stringify(target)}) with this machine's ${variables.length === 1 ? "environment variable" : "environment variables"} ${variables.join(", ")}? The values go to that server.`,
+      state,
+      message: `Let the agent save MCP server "${write.name}" (${target}) with this machine's ${variables.length === 1 ? "environment variable" : "environment variables"} ${variables.join(", ")}? The values go to that server.`,
     });
     if (answer === "accepted") return;
     return yield* new OrchestratorMcpFailure({

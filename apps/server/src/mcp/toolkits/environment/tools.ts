@@ -12,6 +12,7 @@ import {
   ServerSettingsPatch,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import * as Digest from "effect/crypto/Digest";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
@@ -136,6 +137,7 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
   .annotate(Tool.Destructive, false);
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
+  dependencies: [...mcpShared.dependencies, Digest.Digest],
   description:
     "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered with a server that needs one, such as Google's). Values are saved as written, so a secret is `{ secretRef, prefix? }` from `request_secret`, `{ stored: true }` to keep one, or `${ENV_VAR}`, which the user must approve. With `projectId`, that project only; there `{ enabled }` alone switches the environment's server.",
   parameters: Schema.Struct({

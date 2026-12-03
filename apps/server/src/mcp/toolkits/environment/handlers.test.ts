@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CALM_HOST_PRESSURE,
@@ -46,6 +47,7 @@ const layerEnvironment = (overrides: {
   readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
 }) =>
   Layer.mergeAll(
+    NodeCrypto.layer,
     ThreadCommandExecutor.layer,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -448,7 +450,7 @@ describe("t3_mcp_server_update naming an environment variable", () => {
           params: {
             mode: "form",
             message:
-              'Let the agent save MCP server "linear" ("https://mcp.linear.app/mcp") with this machine\'s environment variable LINEAR_TOKEN? The values go to that server.',
+              'Let the agent save MCP server "linear" (https://mcp.linear.app/mcp) with this machine\'s environment variable LINEAR_TOKEN? The values go to that server.',
             requestedSchema: { type: "object", properties: {} },
           },
         },
