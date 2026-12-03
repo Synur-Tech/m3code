@@ -948,6 +948,7 @@ function runBrowserAccessScenario(input: {
   readonly settingsUnreadable?: boolean;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
   readonly projectMcpServers?: McpServerProjectOverrides;
+  readonly sanitizeProviderEnvironment?: boolean;
 }) {
   return Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -1004,6 +1005,9 @@ function runBrowserAccessScenario(input: {
             ServerSettings.layerTest({
               enableAgentBrowserAccess: input.enableAgentBrowserAccess,
               ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+              ...(input.sanitizeProviderEnvironment === undefined
+                ? {}
+                : { sanitizeProviderEnvironment: input.sanitizeProviderEnvironment }),
               ...(input.enableAgentDeviceAccess === undefined
                 ? {}
                 : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
@@ -3311,6 +3315,61 @@ it.effect(
             type: "http",
             url: "https://mcp.linear.app/mcp",
             headers: [{ name: "Authorization", value: "Bearer lin-123", sensitive: false }],
+          },
+        },
+      ]);
+    }),
+);
+
+const githubServer = {
+  github: {
+    enabled: true,
+    transport: {
+      type: "stdio" as const,
+      command: "github-mcp",
+      args: [],
+      env: [{ name: "GITHUB_PERSONAL_ACCESS_TOKEN", value: "${GITHUB_TOKEN}", sensitive: false }],
+    },
+  },
+};
+
+it.effect(
+  "ProviderSessionManagerV2 leaves out an MCP server naming a host secret that providers don't receive",
+  () =>
+    Effect.gen(function* () {
+      const captured = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: true,
+        projectOverride: true,
+        mcpServers: githubServer,
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, { GITHUB_TOKEN: "ghp-host" }),
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+      assert.deepEqual(captured?.tools?.servers, []);
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 fills a host secret when provider environment sanitizing is off",
+  () =>
+    Effect.gen(function* () {
+      const captured = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: true,
+        projectOverride: true,
+        sanitizeProviderEnvironment: false,
+        mcpServers: githubServer,
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, { GITHUB_TOKEN: "ghp-host" }),
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+      assert.deepEqual(captured?.tools?.servers, [
+        {
+          name: "github",
+          transport: {
+            type: "stdio",
+            command: "github-mcp",
+            args: [],
+            env: [{ name: "GITHUB_PERSONAL_ACCESS_TOKEN", value: "ghp-host", sensitive: false }],
           },
         },
       ]);

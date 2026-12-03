@@ -60,6 +60,8 @@ import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
+  isWithheldFromProviders,
+  providerEnvironmentLookup,
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -499,13 +501,20 @@ export const layerWithOptions = (
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
-      )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
+      )(function* (
+        threadId: ThreadId,
+        tools: McpProviderSessionTools,
+        settings: { readonly sanitizeProviderEnvironment: boolean },
+      ) {
         const names = environmentReferenceNames(tools.servers);
         if (names.length === 0) return tools;
-        const environment = yield* HostProcess.Environment;
+        const sanitizing = { sanitize: settings.sanitizeProviderEnvironment };
+        const host = yield* HostProcess.Environment;
         // Read each time, so a token rotated in the shell profile reaches the next session.
-        const unset = names.filter((name) => environment[name] === undefined);
-        const shell: Partial<Record<string, string>> =
+        const unset = names.filter(
+          (name) => host[name] === undefined && !isWithheldFromProviders(name, sanitizing),
+        );
+        const shellProfile: Partial<Record<string, string>> =
           unset.length === 0 || Option.isNone(spawner)
             ? {}
             : yield* readLoginShellVariables(unset).pipe(
@@ -513,13 +522,13 @@ export const layerWithOptions = (
               );
         const expanded = expandEnvironmentReferences(
           tools.servers,
-          (name) => environment[name] ?? shell[name],
+          providerEnvironmentLookup({ host, shellProfile }, sanitizing),
         );
         if (expanded.missing.length > 0) {
-          yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
-            threadId,
-            missing: expanded.missing,
-          });
+          yield* Effect.logWarning(
+            "Left out MCP servers whose environment variables aren't set or are host secrets withheld from providers.",
+            { threadId, missing: expanded.missing },
+          );
         }
         return agentTools(expanded.servers, tools.disabledSkills);
       });
@@ -574,6 +583,7 @@ export const layerWithOptions = (
                   tools: yield* withEnvironmentReferences(
                     threadId,
                     resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    settings,
                   ),
                 };
             }
@@ -584,6 +594,7 @@ export const layerWithOptions = (
               tools: yield* withEnvironmentReferences(
                 threadId,
                 resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                settings,
               ),
             };
           }).pipe(

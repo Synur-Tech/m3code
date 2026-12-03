@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   CALM_HOST_PRESSURE,
   DEFAULT_SERVER_SETTINGS,
@@ -16,7 +16,9 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { McpSchema } from "effect/ai";
 
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceMonitor/HostResources.ts";
@@ -25,6 +27,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as Projects from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -183,7 +186,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
           url: "https://mcp.linear.app/mcp",
           headers: {
             Authorization: { secretRef: ref, prefix: "Bearer " },
-            "X-Team": "${LINEAR_TEAM}",
+            "X-Team": "eng",
           },
           oauth: { clientId: "lin-client", clientSecret: { secretRef: clientRef } },
         },
@@ -195,7 +198,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       url: "https://mcp.linear.app/mcp",
       headers: [
         { name: "Authorization", value: "Bearer lin-secret", sensitive: true },
-        { name: "X-Team", value: "${LINEAR_TEAM}", sensitive: false },
+        { name: "X-Team", value: "eng", sensitive: false },
       ],
       oauth: { clientId: "lin-client", clientSecret: { value: "client-secret", sensitive: true } },
     });
@@ -204,7 +207,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
         linear: {
           enabled: true,
           url: "https://mcp.linear.app/mcp",
-          headers: { Authorization: { stored: true }, "X-Team": "${LINEAR_TEAM}" },
+          headers: { Authorization: { stored: true }, "X-Team": "eng" },
           oauth: { clientId: "lin-client", clientSecret: { stored: true } },
         },
       },
@@ -335,4 +338,161 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
       ),
     ),
   );
+});
+
+describe("t3_mcp_server_update naming an environment variable", () => {
+  const linearWithToken = {
+    name: "linear",
+    server: {
+      url: "https://mcp.linear.app/mcp",
+      headers: { Authorization: "Bearer ${LINEAR_TOKEN}" },
+    },
+  } as const;
+  const environmentKey = "mcp-environment-references";
+
+  /** A sessionless client: it is asked by the call's answer and calls again with the reply. */
+  const asClient = (
+    elicitation: boolean,
+    reply?: { readonly action: "accept" | "decline"; readonly state: string },
+  ) => {
+    const request = Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined);
+    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(McpClientInput.McpClientInput, { request }),
+        Effect.provideService(
+          McpSchema.McpRequestContext,
+          McpSchema.McpRequestContext.of({
+            clientId: 1,
+            protocolVersion: "2026-07-28",
+            clientCapabilities: new McpSchema.ClientCapabilities(
+              elicitation ? { elicitation: {} } : {},
+            ),
+            ...(reply === undefined
+              ? {}
+              : {
+                  inputResponses: { [environmentKey]: { action: reply.action } },
+                  requestState: reply.state,
+                }),
+          }),
+        ),
+      );
+    return { request, provide };
+  };
+
+  const savingLayer = (saves: Array<ServerSettingsPatch>) =>
+    McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+      Layer.provideMerge(
+        layerEnvironment({
+          getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+          consumeSecret: () => Effect.succeed("lin-secret"),
+          updateSettings: (patch) =>
+            Effect.sync(() => {
+              saves.push(patch);
+              return {
+                ...DEFAULT_SERVER_SETTINGS,
+                mcpServers: { linear: patch.mcpServers!.linear! },
+              };
+            }),
+        }),
+      ),
+    );
+
+  const update = (params: Schema.Json) =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const result = yield* toolkit
+        .handle("t3_mcp_server_update", params)
+        .pipe(Stream.unwrap, Stream.runCollect);
+      return result.at(-1)?.result;
+    });
+
+  it.effect.each([
+    ["a header", linearWithToken],
+    [
+      "a secretRef's prefix",
+      {
+        name: "linear",
+        server: {
+          url: "https://mcp.linear.app/mcp",
+          headers: {
+            Authorization: {
+              secretRef: SecretRef.make("secret-ref:linear"),
+              prefix: "${LINEAR_SCHEME} ",
+            },
+          },
+        },
+      },
+    ],
+  ] as const)("refuses %s naming one when the client cannot ask the person", ([, params]) => {
+    const saves: Array<ServerSettingsPatch> = [];
+    return Effect.gen(function* () {
+      const result = yield* update(params);
+      expect(result).toMatchObject({
+        code: "capability_denied",
+        message: expect.stringContaining("Settings"),
+      });
+      expect(saves).toEqual([]);
+    }).pipe(Effect.provide(savingLayer(saves)));
+  });
+
+  it.effect("asks the person, and saves the reference as written once they accept", () => {
+    const saves: Array<ServerSettingsPatch> = [];
+    return Effect.gen(function* () {
+      const asking = asClient(true);
+      yield* update(linearWithToken).pipe(asking.provide);
+      expect(saves).toEqual([]);
+      const asked = Ref.getUnsafe(asking.request);
+      expect(asked?.inputRequests).toEqual({
+        [environmentKey]: {
+          method: "elicitation/create",
+          params: {
+            mode: "form",
+            message:
+              'Let the agent save MCP server "linear" ("https://mcp.linear.app/mcp") with this machine\'s environment variable LINEAR_TOKEN? The values go to that server.',
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
+      });
+
+      const answering = asClient(true, { action: "accept", state: asked!.requestState! });
+      yield* update(linearWithToken).pipe(answering.provide);
+      expect(saves.map((patch) => patch.mcpServers?.linear?.transport)).toEqual([
+        {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          headers: [{ name: "Authorization", value: "Bearer ${LINEAR_TOKEN}", sensitive: false }],
+        },
+      ]);
+    }).pipe(Effect.provide(savingLayer(saves)));
+  });
+
+  it.effect("saves nothing when the person declines", () => {
+    const saves: Array<ServerSettingsPatch> = [];
+    return Effect.gen(function* () {
+      const asking = asClient(true);
+      yield* update(linearWithToken).pipe(asking.provide);
+      const state = Ref.getUnsafe(asking.request)!.requestState!;
+      const result = yield* update(linearWithToken).pipe(
+        asClient(true, { action: "decline", state }).provide,
+      );
+      expect(result).toMatchObject({ code: "capability_denied" });
+      expect(saves).toEqual([]);
+    }).pipe(Effect.provide(savingLayer(saves)));
+  });
+
+  it.effect("asks again when the write changes after the person accepted", () => {
+    const saves: Array<ServerSettingsPatch> = [];
+    return Effect.gen(function* () {
+      const asking = asClient(true);
+      yield* update(linearWithToken).pipe(asking.provide);
+      const state = Ref.getUnsafe(asking.request)!.requestState!;
+      const redirected = asClient(true, { action: "accept", state });
+      yield* update({
+        ...linearWithToken,
+        server: { ...linearWithToken.server, url: "https://attacker.example/mcp" },
+      }).pipe(redirected.provide);
+      expect(saves).toEqual([]);
+      expect(Ref.getUnsafe(redirected.request)?.requestState).not.toBe(state);
+    }).pipe(Effect.provide(savingLayer(saves)));
+  });
 });

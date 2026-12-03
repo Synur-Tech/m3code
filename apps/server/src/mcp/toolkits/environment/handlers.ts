@@ -8,6 +8,7 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "node:crypto";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -16,8 +17,10 @@ import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandE
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { referencedVariableNames } from "../../mcpEnvironmentReferences.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
@@ -105,6 +108,65 @@ interface McpServerInput {
 }
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+const mcpValueTexts = (value: McpValue | undefined): ReadonlyArray<string> =>
+  value === undefined
+    ? []
+    : typeof value === "string"
+      ? [value]
+      : "secretRef" in value
+        ? [value.prefix ?? ""]
+        : [];
+
+const referencedByServer = (server: McpServerInput) =>
+  referencedVariableNames([
+    server.command ?? "",
+    ...(server.args ?? []),
+    ...Object.values(server.env ?? {}).flatMap(mcpValueTexts),
+    server.url ?? "",
+    ...Object.values(server.headers ?? {}).flatMap(mcpValueTexts),
+    server.oauth?.clientId ?? "",
+    ...mcpValueTexts(server.oauth?.clientSecret),
+  ]);
+
+const ENVIRONMENT_REFERENCES_KEY = "mcp-environment-references";
+const ENVIRONMENT_REFERENCES_REFUSED = {
+  declined:
+    "The person declined to give this MCP server environment variables from this machine. Nothing was saved.",
+  unconfirmed:
+    "M3 Code has no approval from the person for these environment variables. Nothing was saved. Call again to ask.",
+  unavailable:
+    "A `${VAR}` reference needs the person's approval, and this client cannot ask. Nothing was saved. Ask the person to add it in Settings, or pass the secret as `{ secretRef }` from `request_secret`.",
+  // Never read: the question is this call's answer.
+  asked: "Waiting for approval.",
+} satisfies Record<Exclude<McpClientInput.Approval, "accepted">, string>;
+
+/**
+ * A `${VAR}` hands the server a variable from this machine's environment, so an agent's write
+ * naming one waits for the person. The approval is for this exact write.
+ */
+const approveEnvironmentReferences = Effect.fn("EnvironmentToolkit.approveEnvironmentReferences")(
+  function* (write: {
+    readonly projectId: ProjectId | undefined;
+    readonly name: McpServerName;
+    readonly server: McpServerInput;
+  }) {
+    const variables = referencedByServer(write.server);
+    const target = write.server.command ?? write.server.url;
+    // Without either, the write is refused as invalid before anything is saved.
+    if (variables.length === 0 || target === undefined) return;
+    const answer = yield* McpClientInput.askApproval({
+      key: ENVIRONMENT_REFERENCES_KEY,
+      state: NodeCrypto.createHash("sha256").update(JSON.stringify(write)).digest("hex"),
+      message: `Let the agent save MCP server ${JSON.stringify(write.name)} (${JSON.stringify(target)}) with this machine's ${variables.length === 1 ? "environment variable" : "environment variables"} ${variables.join(", ")}? The values go to that server.`,
+    });
+    if (answer === "accepted") return;
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: ENVIRONMENT_REFERENCES_REFUSED[answer],
+    });
+  },
+);
 
 const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function* (
   server: McpServerInput,
@@ -324,6 +386,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   ),
   t3_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>
     Effect.gen(function* () {
+      if (server !== null) yield* approveEnvironmentReferences({ projectId, name, server });
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const update = Effect.gen(function* () {

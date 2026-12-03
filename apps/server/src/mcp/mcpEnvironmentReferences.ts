@@ -1,4 +1,5 @@
 import type { McpServerVariable, ResolvedMcpServer } from "@t3tools/contracts";
+import { isAmbientHostSecretName } from "@t3tools/provider-core/server/instanceEnvironment";
 
 // `${NAME}` and `${NAME:-default}` as in Claude Code's .mcp.json, and `${env:NAME}` as in Cursor's.
 const REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
@@ -18,15 +19,36 @@ const serverValues = (server: ResolvedMcpServer): ReadonlyArray<string> =>
           : [server.transport.oauth.clientId, server.transport.oauth.clientSecret?.value ?? ""]),
       ];
 
-/** The environment variables the servers name, each once. */
-export function environmentReferenceNames(servers: ReadonlyArray<ResolvedMcpServer>) {
+/** The environment variables the values name, each once. */
+export function referencedVariableNames(values: ReadonlyArray<string>) {
   const names = new Set<string>();
-  for (const server of servers) {
-    for (const value of serverValues(server)) {
-      for (const match of value.matchAll(REFERENCE)) names.add(match[1]!);
-    }
+  for (const value of values) {
+    for (const match of value.matchAll(REFERENCE)) names.add(match[1]!);
   }
   return [...names];
+}
+
+/** The environment variables the servers name, each once. */
+export function environmentReferenceNames(servers: ReadonlyArray<ResolvedMcpServer>) {
+  return referencedVariableNames(servers.flatMap(serverValues));
+}
+
+type VariableValues = Readonly<Record<string, string | undefined>>;
+
+/** With provider sanitizing on, the host secrets providers never receive. */
+export function isWithheldFromProviders(name: string, options: { readonly sanitize: boolean }) {
+  return options.sanitize && isAmbientHostSecretName(name);
+}
+
+/** References read what providers are launched with, so sanitizing covers MCP servers too. */
+export function providerEnvironmentLookup(
+  sources: { readonly host: VariableValues; readonly shellProfile: VariableValues },
+  options: { readonly sanitize: boolean },
+) {
+  return (name: string) =>
+    isWithheldFromProviders(name, options)
+      ? undefined
+      : (sources.host[name] ?? sources.shellProfile[name]);
 }
 
 /**
