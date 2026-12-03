@@ -70,6 +70,7 @@ jobs:
             release/latest-main.json
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
           # The ZIP is already compressed.
           compression-level: 0
 
@@ -130,7 +131,7 @@ jobs:
               exit 0
             fi
             gh release upload "$TAG" release/latest-main.json --clobber
-            gh release edit "$TAG" --target "$GITHUB_SHA" --notes "$NOTES"
+            gh release edit "$TAG" --draft=false --target "$GITHUB_SHA" --notes "$NOTES"
           else
             if ! is_main_tip; then
               exit 0
