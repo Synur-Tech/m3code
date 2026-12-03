@@ -163,12 +163,12 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           KEEP: "1",
         };
 
-        const withoutBedrock = yield* mergeClaudeProcessEnvironment({ homePath }, undefined, host);
+        const withoutBedrock = yield* mergeClaudeProcessEnvironment({ enabled: true, homePath }, undefined, host);
         expect(withoutBedrock.AWS_ACCESS_KEY_ID).toBeUndefined();
         expect(withoutBedrock.GITHUB_TOKEN).toBeUndefined();
         expect(withoutBedrock.KEEP).toBe("1");
 
-        const fromHost = yield* mergeClaudeProcessEnvironment({ homePath }, undefined, {
+        const fromHost = yield* mergeClaudeProcessEnvironment({ enabled: true, homePath }, undefined, {
           ...host,
           CLAUDE_CODE_USE_BEDROCK: "1",
         });
@@ -180,7 +180,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           path.join(homePath, "settings.json"),
           JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: "1" } }),
         );
-        const fromSettings = yield* mergeClaudeProcessEnvironment({ homePath }, undefined, host);
+        const fromSettings = yield* mergeClaudeProcessEnvironment({ enabled: true, homePath }, undefined, host);
         expect(fromSettings.AWS_ACCESS_KEY_ID).toBe("AKIAHOST");
         expect(fromSettings.AWS_SECRET_ACCESS_KEY).toBe("secret");
         expect(fromSettings.GITHUB_TOKEN).toBeUndefined();
