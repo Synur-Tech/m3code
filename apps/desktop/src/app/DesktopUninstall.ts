@@ -39,23 +39,18 @@ export class DesktopUninstall extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopUninstall") {}
 
-const MAC_LAUNCH_AGENT_LABELS = [
-  "com.m3code.m3code.service",
-  "com.t3tools.t3code.service",
-] as const;
+const MAC_LAUNCH_AGENT_LABELS = ["com.m3code.m3code.service"] as const;
 
-const LINUX_SYSTEMD_UNITS = ["m3code.service", "t3code.service"] as const;
+const LINUX_SYSTEMD_UNITS = ["m3code.service"] as const;
 
+// Upstream T3 Code's ids and profiles (com.t3tools.*, t3code-v2, "T3 Code (...)") are not ours.
 const APP_DATA_PROFILE_NAMES = [
-  "t3code-v2",
-  "t3code-dev",
-  "t3code",
+  "m3code",
+  "m3code-dev",
   "M3 Code",
   "M3 Code (Beta)",
   "M3 Code (Nightly)",
   "M3 Code (Dev)",
-  "T3 Code (Alpha)",
-  "T3 Code (Dev)",
 ] as const;
 
 const MAC_CACHE_NAMES = [
@@ -65,32 +60,26 @@ const MAC_CACHE_NAMES = [
   "M3 Code (Beta)",
   "M3 Code (Nightly)",
   "M3 Code (Dev)",
-  "com.t3tools.t3code",
-  "com.t3tools.t3code.ShipIt",
 ] as const;
 
 const MAC_PREFERENCE_FILES = [
   "com.m3code.m3code.plist",
   "com.m3code.m3code.helper.plist",
-  "com.t3tools.t3code.plist",
 ] as const;
 
-const MAC_SAVED_STATE_DIRS = [
-  "com.m3code.m3code.savedState",
-  "com.t3tools.t3code.savedState",
-] as const;
+const MAC_SAVED_STATE_DIRS = ["com.m3code.m3code.savedState"] as const;
 
 const MAC_LOG_DIRS = [
   "M3 Code",
   "M3 Code (Beta)",
   "M3 Code (Nightly)",
   "M3 Code (Dev)",
-  "t3code-v2",
+  "m3code",
 ] as const;
 
-const MAC_BUNDLE_STORAGE_IDS = ["com.m3code.m3code", "com.t3tools.t3code"] as const;
+const MAC_BUNDLE_STORAGE_IDS = ["com.m3code.m3code"] as const;
 
-const LINUX_CACHE_NAMES = ["m3code", "M3 Code", "t3code", "t3code-v2"] as const;
+const LINUX_CACHE_NAMES = ["m3code", "M3 Code", "t3code"] as const;
 
 const WINDOWS_LOCAL_APP_DATA_NAMES = [
   "M3 Code",

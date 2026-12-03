@@ -5,6 +5,20 @@ changes on top of upstream [T3 Code](https://github.com/pingdotgg/t3code). It is
 `b90e554e0` (2026-11-06). Newest first. Every change to the client–server protocol is additive, so
 the official T3 Code mobile app keeps working against this fork's server.
 
+## 2026-12-03: M3 Code no longer shares T3 Code's data directory or app identity
+
+- **M3 Code keeps its data in `~/.m3`**: the desktop app, `t3` CLI, installers and WSL runtime
+  defaulted to `~/.t3`, upstream T3 Code's home. With both installed, M3 opened T3 Code's database,
+  whose migrations differ from this fork's, refused to start, and offered to roll back to T3 Code.
+  `T3CODE_HOME` still overrides the default. Nothing is copied from `~/.t3`; it belongs to T3 Code.
+- **Desktop identity is `com.m3code.m3code`**: bundle id, Windows AppUserModelId, Electron profile
+  (`m3code`, `m3code-dev`) and background service (`com.m3code.m3code.service`, `m3code.service`,
+  `m3code-<domain>-<user>` task) no longer match T3 Code's, so preferences, profiles and services
+  stay separate. Uninstalling M3 Code no longer removes T3 Code's profiles, preferences or service.
+- Constants live in `packages/shared/src/m3Identity.ts`; `scripts/check-fork-invariants.sh` checks
+  them after each upstream merge. SSH remote hosts (`packages/ssh/src/tunnel.ts`), Linux packaging
+  ids, `t3code://` deep links and managed-policy locations are unchanged.
+
 ## 2026-11-25: Runtime downloads come from this fork, not upstream
 
 - **`t3 service install`, `t3 update` and the SSH runtime fallback no longer install upstream T3

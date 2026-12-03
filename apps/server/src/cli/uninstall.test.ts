@@ -133,7 +133,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("t3 uninstall com
               current: true,
               installedBaseDir: "/home/me/.t3",
               ...(++reads >= input.otherFromRead ? { otherBaseDir: "/home/me/.t3" } : {}),
-              unitPath: "/home/me/.config/systemd/user/t3code.service",
+              unitPath: "/home/me/.config/systemd/user/m3code.service",
               logPath: "/home/me/.t3/userdata/logs/boot-service.log",
             })),
             withStopped: (operation) => operation,
@@ -178,16 +178,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("t3 uninstall com
         const baseDir = path.join(homeDir, ".m3");
         const userdataFile = path.join(baseDir, "userdata", "statev2.sqlite");
         const cacheFile = path.join(homeDir, ".cache", "m3code", "cache.bin");
-        const configFile = path.join(homeDir, ".config", "t3code-v2", "Preferences");
+        const configFile = path.join(homeDir, ".config", "m3code", "Preferences");
+        const upstreamProfile = path.join(homeDir, ".config", "t3code-v2", "Preferences");
         const desktopShim = path.join(homeDir, ".local", "bin", "t3");
         const unrelatedFile = path.join(homeDir, "keep-me.txt");
 
-        for (const file of [userdataFile, cacheFile, configFile, desktopShim, unrelatedFile]) {
+        for (const file of [
+          userdataFile,
+          cacheFile,
+          configFile,
+          upstreamProfile,
+          desktopShim,
+          unrelatedFile,
+        ]) {
           yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         }
         yield* fs.writeFileString(userdataFile, "sqlite");
         yield* fs.writeFileString(cacheFile, "cache");
         yield* fs.writeFileString(configFile, "{}");
+        yield* fs.writeFileString(upstreamProfile, "{}");
         yield* fs.writeFileString(
           desktopShim,
           "#!/bin/sh\n# Written by M3 Code: runs the desktop app's bundled t3 CLI.\n",
@@ -241,7 +250,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("t3 uninstall com
         assert.deepStrictEqual(uninstalls, [true]);
         assert.isFalse(yield* fs.exists(baseDir));
         assert.isFalse(yield* fs.exists(path.join(homeDir, ".cache", "m3code")));
-        assert.isFalse(yield* fs.exists(path.join(homeDir, ".config", "t3code-v2")));
+        assert.isFalse(yield* fs.exists(path.join(homeDir, ".config", "m3code")));
+        assert.isTrue(yield* fs.exists(upstreamProfile));
         assert.isFalse(yield* fs.exists(desktopShim));
         assert.isTrue(yield* fs.exists(unrelatedFile));
         assert.include(output, "M3 Code has been completely uninstalled.");

@@ -68,8 +68,10 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.t3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.m3/dev");
+      assert.equal(production.stateDir, "/Users/alice/.m3/userdata");
+      assert.equal(development.appUserModelId, "com.m3code.m3code.dev");
+      assert.equal(production.appUserModelId, "com.m3code.m3code");
     }),
   );
 });

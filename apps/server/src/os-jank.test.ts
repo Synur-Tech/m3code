@@ -3,14 +3,26 @@ import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CommandAvailability, WindowsShellEnvironment } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Observe the existing synchronous shell probe without launching the user's login shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import { assert, it, vi } from "vite-plus/test";
 
-import { fixPath, hydratePosixHome, refreshWindowsPath } from "./os-jank.ts";
+import { fixPath, hydratePosixHome, refreshWindowsPath, resolveBaseDir } from "./os-jank.ts";
 
 vi.mock("node:child_process", { spy: true });
+
+effectIt.effect("defaults the base dir to ~/.m3, never upstream T3 Code's ~/.t3", () =>
+  Effect.gen(function* () {
+    const defaultHome = (yield* Path.Path).join("/home/alice", ".m3");
+    assert.equal(yield* resolveBaseDir(undefined), defaultHome);
+    assert.equal(yield* resolveBaseDir("  "), defaultHome);
+  }).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, "/home/alice"),
+    Effect.provide(NodeServices.layer),
+  ),
+);
 
 it("hydrates HOME independently of a blank process HOME", () => {
   const originalHome = process.env.HOME;
