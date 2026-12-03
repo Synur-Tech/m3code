@@ -130,6 +130,7 @@ apps/server/src/process/SpawnWorker.ts 1
 packages/provider-acp/src/server/AcpSessionRuntime.ts 1
 apps/desktop/src/app/DesktopPreReadyPlatform.ts 3
 apps/server/src/cli/consoleStdin.ts 1
+apps/desktop/src/electron/ElectronUpdater.ts 1
 EOF
 }
 # Why each entry is safe:
@@ -144,6 +145,8 @@ EOF
 # - LocalEngineManager.ts: local model servers need host GPU and driver variables.
 # - SpawnWorker.ts: fallback only when a caller passes no env; provider launches pass one.
 # - AcpSessionRuntime.ts: used only when the adapter opts into extendEnv or passes no env.
+# - ElectronUpdater.ts: pkexec/sudo installing M3 Code's own downloaded .deb update; polkit and
+#   sudo need the session environment to prompt for the password.
 # - DesktopPreReadyPlatform.ts, consoleStdin.ts: read host variables to decide startup flags; no
 #   child process receives them.
 host_env_handover='\.\.\.process\.env|[Ee]nv:[[:space:]]*process\.env([^.A-Za-z0-9_$[]|$)|Object\.assign\(.*,[[:space:]]*process\.env([^.A-Za-z0-9_$[]|$)'
