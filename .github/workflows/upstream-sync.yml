@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  UPSTREAM_REPO: https://github.com/pingdotgg/t3code.git
+  UPSTREAM_REPO: https://github.com/MiaAI-Lab/m3code.git
   UPSTREAM_BRANCH: main
   TARGET_BRANCH: main
   SYNC_BRANCH: sync/upstream
@@ -70,6 +70,18 @@ jobs:
           ref: ${{ needs.merge.outputs.sha }}
           fetch-depth: 0
 
+      # The merged tree is upstream-controlled, so Synur's invariant check and the CI
+      # actions come from the fork's main instead.
+      - name: Checkout trusted scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          path: .trusted
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .github/actions
+
       - name: Drop checkout credentials before running merged code
         shell: bash
         run: |
@@ -102,15 +114,22 @@ jobs:
             exit 1
           fi
 
+      - name: Synur invariants
+        run: .trusted/scripts/check-synur-invariants.sh .
+
       - name: Fork invariants
         run: scripts/check-fork-invariants.sh
 
+      # Restore only: this job runs upstream code, and a scheduled run saves under main's
+      # cache scope, where CI on main would restore it.
       - name: Set up dependencies
-        uses: ./.github/actions/setup-ci-deps
+        uses: ./.trusted/.github/actions/setup-ci-deps
+        with:
+          save-caches: "false"
 
       - name: Typecheck and test fork code
         run: |
-          vp run typecheck
+          scripts/typecheck-all.sh
           (cd packages/provider-omp && vp run test)
           (cd packages/provider-noname && vp run test)
           (cd apps/server && vp test run src/inference)

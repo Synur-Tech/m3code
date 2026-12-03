@@ -1,24 +1,38 @@
 import {
   IssueTrackerKind,
+  issueTrackerBindingScopes,
   type IssueRef,
   type IssueTrackerConnectionList,
+  type RepositoryIdentity,
 } from "@t3tools/contracts";
 import {
   LINEAR_HOST,
   LINEAR_KIND,
   parseLinearIssueUrl,
 } from "@t3tools/issue-tracker-linear/shared/issueUrl";
+import { VIKUNJA_KIND, parseVikunjaIssueUrl } from "@t3tools/issue-tracker-vikunja/shared/issueUrl";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
 
 type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">;
 
+const issueBindingsByRepository = new WeakMap<
+  RepositoryIdentity,
+  ReturnType<typeof sourceControlClients.issueBindings>
+>();
+
 /** The hosts and scopes a project's git-host tracker is bound to, the way the server resolves them. */
 function projectIssueBindings(project: LinkProject) {
-  return sourceControlClients
-    .issueBindings(project.repositoryIdentity)
+  const identity = project.repositoryIdentity;
+  if (identity == null) return [];
+  const cached = issueBindingsByRepository.get(identity);
+  if (cached !== undefined) return cached;
+  const bindings = sourceControlClients
+    .issueBindings(identity)
     .map((binding) => ({ ...binding, scope: binding.scope.toLowerCase() }));
+  issueBindingsByRepository.set(identity, bindings);
+  return bindings;
 }
 
 function linkAuthority(url: string): string | null {
@@ -48,13 +62,28 @@ function parseIssueLink(
   return null;
 }
 
-function parseStandaloneIssueLink(url: string) {
+function parseStandaloneIssueLink(url: string, trackers?: IssueTrackerConnectionList) {
+  let parsedUrl: URL;
   try {
-    const link = parseLinearIssueUrl(new URL(url));
-    return link === null ? null : { tracker: LINEAR_KIND, link };
+    parsedUrl = new URL(url);
   } catch {
     return null;
   }
+  const linear = parseLinearIssueUrl(parsedUrl);
+  if (linear !== null) return { tracker: LINEAR_KIND, link: linear };
+  if (trackers !== undefined) {
+    for (const connection of [...trackers.trackers, ...(trackers.accounts ?? [])]) {
+      if (
+        connection.tracker !== VIKUNJA_KIND ||
+        connection.account === null ||
+        connection.baseUrl === undefined
+      )
+        continue;
+      const vikunja = parseVikunjaIssueUrl(parsedUrl, connection.baseUrl);
+      if (vikunja !== null) return { tracker: VIKUNJA_KIND, link: vikunja };
+    }
+  }
+  return null;
 }
 
 /** Whether `url` is a standalone tracker's issue link, which only bindings can resolve. */
@@ -64,13 +93,13 @@ export function isStandaloneIssueLink(url: string): boolean {
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
-  return text.includes(`${LINEAR_HOST}/`);
+  return text.includes(`${LINEAR_HOST}/`) || /\/tasks\/[1-9]\d*/u.test(text);
 }
 
 /**
  * A standalone tracker link resolves through the project bound to its scope, else any bound to
- * the tracker, and only when it names the workspace the credential reaches: team keys repeat
- * across workspaces, so a link elsewhere stays an ordinary link.
+ * the tracker, and only through an account whose credential reaches the workspace it names: team
+ * keys repeat across workspaces, so a link elsewhere stays an ordinary link.
  */
 function resolveStandaloneIssueLink<Project extends LinkProject>(
   url: string,
@@ -78,24 +107,36 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   trackers: IssueTrackerConnectionList | undefined,
   preferredProjectId: string | undefined,
 ): { readonly project: Project; readonly ref: IssueRef } | null {
-  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url);
+  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url, trackers);
   if (parsed === null || trackers === undefined) return null;
   const { tracker, link } = parsed;
-  const workspace = trackers.trackers.find(
-    (connection) => connection.tracker === tracker && connection.account !== null,
-  )?.workspace;
-  if (workspace?.toLowerCase() !== link.workspace.toLowerCase()) return null;
-  const { bindings } = trackers;
+  const accounts = new Set(
+    [...trackers.trackers, ...(trackers.accounts ?? [])]
+      .filter(
+        (connection) =>
+          connection.tracker === tracker &&
+          connection.account !== null &&
+          connection.workspace?.toLowerCase() === link.workspace.toLowerCase(),
+      )
+      .map((connection) => connection.accountId ?? null),
+  );
+  if (accounts.size === 0) return null;
+  const bindings = { ...trackers.bindings, ...trackers.accountBindings };
   const onTracker = projects.flatMap((project) => {
     const binding = bindings[project.id];
-    return binding?.tracker === tracker ? [{ project, binding }] : [];
+    return binding?.tracker === tracker && accounts.has(binding.accountId ?? null)
+      ? [{ project, binding }]
+      : [];
   });
   const preferFirst = (candidates: typeof onTracker) =>
     candidates.find((candidate) => candidate.project.id === preferredProjectId) ?? candidates[0];
   const scope = link.scope.toLowerCase();
-  const own = preferFirst(
-    onTracker.filter((candidate) => candidate.binding.scope.toLowerCase() === scope),
-  );
+  const boundScope = (candidate: (typeof onTracker)[number]) =>
+    issueTrackerBindingScopes(candidate.binding).find((key) => key.toLowerCase() === scope);
+  const own =
+    scope.length > 0
+      ? preferFirst(onTracker.filter((candidate) => boundScope(candidate) !== undefined))
+      : preferFirst(onTracker);
   const lender = own ?? preferFirst(onTracker);
   if (lender === undefined) return null;
   return {
@@ -104,7 +145,7 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
       projectId: lender.project.id,
       tracker: lender.binding.tracker,
       host: link.host,
-      scope: own === undefined ? link.scope : lender.binding.scope,
+      scope: (own && boundScope(own)) ?? (link.scope || lender.binding.scope),
       key: link.key,
     },
   };

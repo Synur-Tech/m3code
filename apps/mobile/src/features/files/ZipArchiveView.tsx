@@ -267,7 +267,7 @@ function ZipTreeRowView(props: {
       accessibilityLabel={entry ? entry.path : gt("{path} folder", { path: node.path })}
       accessibilityState={entry ? undefined : { expanded: !props.collapsed }}
       onPress={() => (entry ? props.onOpen(entry) : props.onToggle(node.path))}
-      className="mx-2 h-11 flex-row items-center gap-1.5 rounded-lg pr-2.5 active:bg-subtle"
+      className="mx-2 min-h-[44px] flex-row items-center gap-1.5 rounded-lg pr-2.5 active:bg-subtle android:min-h-[48px]"
       style={{ paddingLeft: 8 + depth * 18 }}
     >
       <View className="w-4 items-center">
@@ -445,7 +445,7 @@ function ZipArchiveList(props: {
         contentContainerStyle={{ paddingBottom: 4 }}
         ListHeaderComponent={
           <View className="px-4 pt-3 pb-2.5">
-            <View className="h-[38px] flex-row items-center gap-2 rounded-[10px] bg-subtle px-3">
+            <View className="h-[38px] flex-row items-center gap-2 rounded-xl bg-subtle px-3">
               <SymbolView name="magnifyingglass" size={15} tintColorClassName="accent-icon-muted" />
               <TextInput
                 accessibilityLabel={gt("Filter files in ZIP")}

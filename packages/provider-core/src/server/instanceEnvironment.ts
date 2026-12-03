@@ -1,4 +1,5 @@
 import type { ProviderInstanceEnvironment } from "@t3tools/contracts";
+import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -131,11 +132,13 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
         )
       : true);
 
+  // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
+  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
   const initialEnv = sanitize
-    ? sanitizeHostEnvironment(baseEnv, {
+    ? sanitizeHostEnvironment(hostEnv, {
         preserveAws: options?.preserveAws ?? false,
       })
-    : baseEnv;
+    : hostEnv;
   if (!environment || environment.length === 0) {
     return initialEnv;
   }

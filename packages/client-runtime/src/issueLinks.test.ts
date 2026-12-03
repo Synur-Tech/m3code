@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  IssueTrackerAccountId,
   IssueTrackerKind,
   ProjectId,
   SourceControlProviderKind,
@@ -47,6 +48,17 @@ describe("resolveIssueLinkTarget", () => {
       projects: [project("p1", "acme/api"), project("fork", "acme/web", "me/web")],
     });
     expect(target?.ref).toMatchObject({ projectId: "fork", scope: "me/web", key: "3" });
+  });
+
+  it("uses the current repository identity after a project changes repositories", () => {
+    const url = "https://github.com/acme/api/issues/7";
+    const original = project("p1", "acme/api");
+    const replacement = project("p1", "acme/mobile");
+    const lender = project("p3", "acme/web");
+    expect(resolveIssueLinkTarget({ url, projects: [lender, original] })?.ref.projectId).toBe("p1");
+    expect(resolveIssueLinkTarget({ url, projects: [lender, replacement] })?.ref.projectId).toBe(
+      "p3",
+    );
   });
 
   it("prefers the project bound to the link's own port over one on the bare hostname", () => {
@@ -97,7 +109,11 @@ describe("resolveIssueLinkTarget", () => {
       ],
       bindings: {
         [ProjectId.make("p1")]: { tracker: IssueTrackerKind.make("linear"), scope: "API" },
-        [ProjectId.make("p2")]: { tracker: IssueTrackerKind.make("linear"), scope: "WEB" },
+        [ProjectId.make("p2")]: {
+          tracker: IssueTrackerKind.make("linear"),
+          scope: "WEB",
+          additionalScopes: ["DOCS"],
+        },
       },
     };
     const resolve = (url: string) => resolveIssueLinkTarget({ url, projects, trackers });
@@ -107,6 +123,10 @@ describe("resolveIssueLinkTarget", () => {
       host: "linear.app",
       scope: "WEB",
       key: "WEB-17",
+    });
+    expect(resolve("https://linear.app/acme/issue/DOCS-4")?.ref).toMatchObject({
+      projectId: "p2",
+      scope: "DOCS",
     });
     expect(resolve("https://linear.app/acme/issue/OPS-3")?.ref).toMatchObject({
       projectId: "p1",
@@ -119,6 +139,83 @@ describe("resolveIssueLinkTarget", () => {
     expect(
       resolveIssueLinkTarget({ url: "https://linear.app/acme/issue/WEB-17", projects }),
     ).toBeNull();
+
+    // A second account reaches its own workspace, through only the projects bound with it.
+    const accountId = IssueTrackerAccountId.make("second");
+    const [p1, p2] = [ProjectId.make("p1"), ProjectId.make("p2")];
+    const both = (url: string) =>
+      resolveIssueLinkTarget({
+        url,
+        projects,
+        trackers: {
+          ...trackers,
+          accounts: [{ ...trackers.trackers[0]!, accountId, workspace: "othercorp" }],
+          bindings: { [p1]: trackers.bindings[p1]! },
+          accountBindings: { [p2]: { ...trackers.bindings[p2]!, accountId } },
+        },
+      })?.ref.projectId;
+    expect([
+      both("https://linear.app/othercorp/issue/WEB-17"),
+      both("https://linear.app/acme/issue/WEB-17"),
+    ]).toEqual(["p2", "p1"]);
+  });
+
+  it("reads self-hosted Vikunja links per account base URL and ignores other hosts", () => {
+    const accountId = IssueTrackerAccountId.make("home");
+    const [p1, p2] = [ProjectId.make("p1"), ProjectId.make("p2")];
+    const vikunjaBase = {
+      tracker: IssueTrackerKind.make("vikunja"),
+      displayName: "Vikunja",
+      scopeNoun: "project",
+      requiresBaseUrl: true,
+      baseUrlPlaceholder: "https://vikunja.example.com",
+      credential: { label: "API token", helpUrl: null },
+      connected: true,
+      account: "alice",
+      detail: null,
+      scopes: [],
+    };
+    const trackers = {
+      trackers: [
+        {
+          ...vikunjaBase,
+          host: "work.vikunja.example",
+          baseUrl: "https://work.vikunja.example",
+          workspace: "https://work.vikunja.example",
+        },
+      ],
+      accounts: [
+        {
+          ...vikunjaBase,
+          accountId,
+          host: "home.vikunja.example:8443",
+          baseUrl: "https://home.vikunja.example:8443",
+          workspace: "https://home.vikunja.example:8443",
+        },
+      ],
+      bindings: {
+        [p1]: { tracker: IssueTrackerKind.make("vikunja"), scope: "7" },
+      },
+      accountBindings: {
+        [p2]: { tracker: IssueTrackerKind.make("vikunja"), accountId, scope: "12" },
+      },
+    };
+    const resolve = (url: string) => resolveIssueLinkTarget({ url, projects, trackers });
+    expect(resolve("https://work.vikunja.example/tasks/42")?.ref).toEqual({
+      projectId: "p1",
+      tracker: "vikunja",
+      host: "work.vikunja.example",
+      scope: "7",
+      key: "42",
+    });
+    expect(resolve("https://home.vikunja.example:8443/tasks/99")?.ref).toEqual({
+      projectId: "p2",
+      tracker: "vikunja",
+      host: "home.vikunja.example:8443",
+      scope: "12",
+      key: "99",
+    });
+    expect(resolve("https://other.example.com/tasks/42")).toBeNull();
   });
 
   it.each([

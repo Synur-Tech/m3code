@@ -80,7 +80,10 @@ export function OutdatedServerUpdateSection({
   }
 
   return (
-    <SettingsSection title="M3 Code">
+    <SettingsSection
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+      title="M3 Code"
+    >
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
           {release

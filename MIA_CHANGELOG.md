@@ -5,6 +5,30 @@ changes on top of upstream [T3 Code](https://github.com/pingdotgg/t3code). It is
 `b90e554e0` (2026-11-06). Newest first. Every change to the client–server protocol is additive, so
 the official T3 Code mobile app keeps working against this fork's server.
 
+## 2026-11-25: Runtime downloads come from this fork, not upstream
+
+- **`t3 service install`, `t3 update` and the SSH runtime fallback no longer install upstream T3
+  Code**: `CLI_RELEASE_REPOSITORY` in `packages/shared/src/cliRelease.ts` pointed at
+  `pingdotgg/t3code`. The fork's CLI reports upstream version numbers (`0.1.11`), so
+  `t3 service install` downloaded upstream's `v0.1.11` release, which passed the checksum, and made
+  it the background service, telemetry included. It now points at `MiaAI-Lab/m3code`. Until this
+  fork publishes releases, those downloads fail with a 404 instead of installing upstream.
+  `scripts/check-fork-invariants.sh` checks the constant after each upstream merge.
+
+## 2026-11-24: Antigravity CLI update/path fixes, direct MCP wizard, and self-hosted M3 Server
+
+- **Antigravity CLI settings & one-click update**: allowed custom `binaryPath` overrides to point at
+  any executable wrapper/name, added `antigravity` alongside `agy` in PATH fallback discovery, and
+  wired `ProviderMaintenanceRunner.updateProvider` for `antigravity` directly to
+  `AntigravityInstallation.start` so one-click updates in Settings work.
+- **Direct MCP wizard ("Use M3 Code in another app (MCP)")**: removed the hard `T3 Connect`
+  block in `UseInAnotherAppDialog.tsx` and added `directMcpUrl` support to `resolveMcpGate` so
+  local, LAN, and WireGuard environments open the MCP setup wizard directly without Clerk/T3 Connect.
+- **Self-hosted M3 Server (`apps/m3-server`)**: added a standalone, zero-Clerk, zero-tracker Node +
+  `node:sqlite` control-plane/discovery server (`npm run start:m3-server` / `node apps/m3-server/src/bin.ts`)
+  supporting environment registration, online status, single-use pairing codes, and MCP endpoint
+  discovery.
+
 ## 2026-11-24: Open PRs merged (#4, #5, #6, #7, #8, #9) and the fallout of #3
 
 - **Merged**: #9 (inference gateway retry, usage meter and typecheck fixes), #6 (Antigravity
@@ -403,3 +427,10 @@ turn anything back on.
   models, with **Text generation fallback** defaulting to **Local models only**.
 - Codex text generation keeps local launch arguments; handoffs fit small local context windows.
 - Product analytics are opt-in.
+
+## 2026-11-25 — Catch-up merge of upstream t3code
+
+- Merged `upstream/main` (~890 commits). Kept telemetry, Clerk and upstream's agent-feedback feature removed.
+- Upstream's 12 new migrations are registered as IDs 126-138 (131 left as a gap) and their files renumbered to match, because this fork already uses 103-125.
+- Docs use upstream's numbered filenames; fork-only docs are listed in `docs/README.md`.
+- Added `scripts/check-fork-invariants.sh` and `scripts/check-fork-protected.sh` (list in `scripts/fork-protected.txt`), and `.github/workflows/upstream-sync.yml` for nightly syncs.

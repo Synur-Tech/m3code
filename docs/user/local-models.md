@@ -20,9 +20,9 @@ not authenticate requests or prevent the proxy from routing to a cloud model.
 The quickest start is **Use a local model**: on first run under **Agents**, in **Settings →
 Inference**, from the model picker, or from the command palette. M3 Code looks for model
 servers on the environment's machine (the usual ports for Ollama, LM Studio, llama.cpp, vLLM and
-SGLang, and on Linux every port the machine listens on) and on hosts you already registered. Pick
-a model and an agent, and it registers the server, links the agent to it, and makes that model
-the default for new threads. Running it again reuses what it set up before.
+SGLang, and on Linux and macOS every port the machine listens on) and on hosts you already
+registered. Pick a model and an agent, and it registers the server, links the agent to it, and
+makes that model the default for new threads. Running it again reuses what it set up before.
 
 The search never sends a saved API key. A server that wants a key shows as **Needs an API key**;
 add it below with its key. A server on another machine is found only on its usual ports; enter
@@ -35,6 +35,10 @@ Open **Settings → Inference** and add each model server with **Add server**: i
 concurrent requests**. M3 Code checks each server and shows whether it is ready, the models it
 serves with their context windows, and its current load when the server reports one. **Refresh**
 checks again.
+
+The engine is named for TensorFold, vLLM, llama.cpp, Ollama, LM Studio, oMLX, Osaurus and Locals.
+Load (requests running and waiting) comes from TensorFold, vLLM, llama.cpp and oMLX; Osaurus and
+Locals do not report how many requests are waiting, so no load is shown for them.
 
 Each machine keeps its own list, because `localhost` means a different computer on each. To use a
 server you registered on one machine from another, such as a Spark added over SSH, select that
