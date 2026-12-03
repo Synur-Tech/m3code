@@ -48,14 +48,33 @@ const electronApp = vi.hoisted(() => {
   return state;
 });
 
+// The real lookup only searches system directories, where the fake pkexec and dpkg cannot live.
+// CI containers can run as root; the install always goes through the fake pkexec.
+const fakeSystem = vi.hoisted(() => ({ binaryDirs: [] as Array<string> }));
+vi.mock("./privilegedDebInstall.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./privilegedDebInstall.ts")>();
+  return {
+    ...actual,
+    privilegedCommand: (commandWithArgs: ReadonlyArray<string>) =>
+      actual.privilegedCommand(commandWithArgs, false, fakeSystem.binaryDirs),
+  };
+});
+
 import * as ElectronUpdater from "./ElectronUpdater.ts";
+import { PRIVILEGED_ENV_KEYS } from "./privilegedDebInstall.ts";
 
 const inheritedPath = process.env.PATH ?? "";
+const LEAK_CANARIES = {
+  NODE_OPTIONS: "--no-warnings",
+  LD_PRELOAD: "",
+  ANTHROPIC_API_KEY: "canary-secret",
+  SUDO_ASKPASS: "/nonexistent/askpass",
+};
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "ElectronUpdater .deb install",
   () => {
-    it.live("keeps the main process responsive while dpkg installs, then quits", () =>
+    it.live("installs off the main thread with a minimal root env, then quits", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -64,9 +83,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         const startedPath = path.join(dir, "started");
         const releasedPath = path.join(dir, "released");
         const installedPath = path.join(dir, "installed");
+        const invocationPath = path.join(dir, "invocation");
+        const environPath = path.join(dir, "environ");
+        const debPath = path.join(dir, "t3-code_1.0.1_amd64.deb");
         yield* fileSystem.makeDirectory(bin);
+        fakeSystem.binaryDirs = [bin];
         const tools = {
-          pkexec: '[ "$1" = --disable-internal-agent ] && shift\nexec "$@"',
+          pkexec: `printf '%s\\n' "$0" "$@" > '${invocationPath}'\ncat /proc/$$/environ > '${environPath}'\n[ "$1" = --disable-internal-agent ] && shift\nexec "$@"`,
           // Blocks on one read of a FIFO that only the main event loop's watcher writes to. The
           // read's bound only lets a blocked main thread (the bug) fail instead of hanging forever.
           dpkg: `mkfifo '${releasedPath}'\nexec 3<>'${releasedPath}'\ntouch '${startedPath}'\nread -t 10 _ <&3 || exit 1\necho "$@" > '${installedPath}'`,
@@ -77,7 +100,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           yield* fileSystem.chmod(path.join(bin, name), 0o755);
         }
         yield* Effect.acquireRelease(
-          Effect.sync(() => vi.stubEnv("PATH", `${bin}:${inheritedPath}`)),
+          Effect.sync(() => {
+            vi.stubEnv("PATH", `${bin}:${inheritedPath}`);
+            for (const [key, value] of Object.entries(LEAK_CANARIES)) vi.stubEnv(key, value);
+          }),
           () => Effect.sync(() => vi.unstubAllEnvs()),
         );
 
@@ -85,7 +111,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         autoUpdater.logger = null;
         Object.assign(autoUpdater, {
           downloadedUpdateHelper: {
-            file: path.join(dir, "t3-code_1.0.1_amd64.deb"),
+            file: debPath,
             downloadedFileInfo: { isAdminRightsRequired: false },
           },
         });
@@ -118,8 +144,28 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
 
         assert.strictEqual(
           (yield* fileSystem.readFileString(installedPath)).trim(),
-          `-i ${path.join(dir, "t3-code_1.0.1_amd64.deb")}`,
+          `-i ${debPath}`,
         );
+        assert.deepStrictEqual(
+          (yield* fileSystem.readFileString(invocationPath)).trimEnd().split("\n"),
+          [
+            path.join(bin, "pkexec"),
+            "--disable-internal-agent",
+            path.join(bin, "dpkg"),
+            "-i",
+            debPath,
+          ],
+        );
+        const environKeys = (yield* fileSystem.readFileString(environPath))
+          .split("\0")
+          .filter((entry) => entry !== "")
+          .map((entry) => entry.slice(0, entry.indexOf("=")));
+        const allowedKeys = new Set<string>(["PATH", ...PRIVILEGED_ENV_KEYS]);
+        assert.deepStrictEqual(
+          environKeys.filter((key) => !allowedKeys.has(key)),
+          [],
+        );
+        for (const canary of Object.keys(LEAK_CANARIES)) assert.notInclude(environKeys, canary);
         assert.strictEqual(electronApp.relaunches, 1);
       }).pipe(Effect.provide([ElectronUpdater.layer, NodeServices.layer])),
     );

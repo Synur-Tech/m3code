@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs the same shell command electron-updater would, without blocking.
+// @effect-diagnostics nodeBuiltinImport:off -- Runs the .deb install electron-updater would, without blocking.
 import * as NodeChildProcess from "node:child_process";
 
 import * as Context from "effect/Context";
@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { AppImageUpdater, autoUpdater, DebUpdater } from "electron-updater";
+
+import * as PrivilegedDebInstall from "./privilegedDebInstall.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -32,8 +34,10 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
 };
 
 interface DebUpdaterInternals {
-  readonly installerPath: string | null;
-  readonly downloadedUpdateHelper: { readonly downloadedFileInfo: unknown } | null;
+  readonly downloadedUpdateHelper: {
+    readonly file: string;
+    readonly downloadedFileInfo: unknown;
+  } | null;
   quitAndInstallCalled: boolean;
   readonly app: { relaunch: () => void };
   readonly _logger: {
@@ -43,33 +47,25 @@ interface DebUpdaterInternals {
   };
   hasCommand: (cmd: string) => boolean;
   detectPackageManager: (pms: Array<string>) => string;
-  runCommandWithSudoIfNeeded: (commandWithArgs: Array<string>) => string;
-  spawnSyncLog: (cmd: string, args?: Array<string>, env?: object) => string;
-  sanitizeEnvPath: (envPath: string) => string;
+  isRunningAsRoot: () => boolean;
   doInstall: (options: { readonly isForceRunAfter: boolean }) => boolean;
 }
 
-// DebUpdater runs pkexec/sudo and dpkg through spawnSync, which freezes the main thread for the
-// whole polkit prompt and install. This resolves the exact command it would run (sudo choice,
-// quoting, PATH sanitizing) and runs it asynchronously instead.
-const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: Array<string>) => {
-  let resolved: { cmd: string; args: Array<string> } | undefined;
-  updater.spawnSyncLog = function (cmd, args = [], env) {
-    if (cmd === "command") return DebUpdater.prototype["spawnSyncLog"].call(this, cmd, args, env);
-    resolved = { cmd, args };
-    return "";
-  };
-  try {
-    updater.runCommandWithSudoIfNeeded(commandWithArgs);
-  } finally {
-    delete (updater as Partial<DebUpdaterInternals>).spawnSyncLog;
-  }
-  const { cmd, args } = resolved!;
-  updater._logger.info(`Executing: ${cmd} with args: ${args}`);
-  return new Promise<void>((resolve, reject) => {
+// DebUpdater runs pkexec/sudo and dpkg through spawnSync and a shell with the app's whole
+// environment, freezing the main thread for the whole polkit prompt and install. This runs the
+// same install asynchronously, without a shell, from system binaries and an allowlisted env.
+const runPrivilegedInBackground = (
+  updater: DebUpdaterInternals,
+  commandWithArgs: ReadonlyArray<string>,
+) =>
+  new Promise<void>((resolve, reject) => {
+    const { cmd, args } = PrivilegedDebInstall.privilegedCommand(
+      commandWithArgs,
+      updater.isRunningAsRoot(),
+    );
+    updater._logger.info(`Executing: ${cmd} with args: ${args}`);
     const child = NodeChildProcess.spawn(cmd, args, {
-      env: { ...process.env, PATH: updater.sanitizeEnvPath(process.env.PATH ?? "") },
-      shell: true,
+      env: PrivilegedDebInstall.privilegedEnv(process.env),
       stdio: ["ignore", "ignore", "pipe"],
     });
     let stderr = "";
@@ -83,7 +79,6 @@ const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: 
       reject(new Error(`Command ${cmd} exited with code ${status}`));
     });
   });
-};
 
 const installDebInBackground = async (
   updater: DebUpdaterInternals,
@@ -91,8 +86,8 @@ const installDebInBackground = async (
   isForceRunAfter: boolean,
 ) => {
   if (updater.quitAndInstallCalled) return;
-  const installerPath = updater.installerPath;
-  if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
+  const downloaded = updater.downloadedUpdateHelper;
+  if (downloaded == null || downloaded.downloadedFileInfo == null) {
     throw new Error("No update filepath provided, can't quit and install");
   }
   if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
@@ -102,7 +97,7 @@ const installDebInBackground = async (
   let install: Array<string> | undefined;
   DebUpdater.installWithCommandRunner(
     updater.detectPackageManager(["dpkg", "apt"]) as "dpkg" | "apt",
-    installerPath,
+    downloaded.file,
     (commandWithArgs) => {
       install ??= commandWithArgs;
     },
@@ -110,13 +105,13 @@ const installDebInBackground = async (
   );
   updater.quitAndInstallCalled = true;
   try {
-    await runWithSudoInBackground(updater, install!).catch((error) => {
+    await runPrivilegedInBackground(updater, install!).catch((error) => {
       if (install![0] !== "dpkg") throw error;
       updater._logger.warn(String(error instanceof Error ? error.message : error));
       updater._logger.warn(
         "dpkg installation failed, trying to fix broken dependencies with apt-get",
       );
-      return runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
+      return runPrivilegedInBackground(updater, ["apt-get", "install", "-f", "-y"]);
     });
   } finally {
     updater.quitAndInstallCalled = false;
