@@ -308,9 +308,6 @@ describe("searchSettings", () => {
       ["Shadow home path", "providers"],
       ["ChatGPT account", "providers"],
       ["Live Processes", "diagnostics"],
-      ["Most Common Failures", "diagnostics"],
-      ["Top Span Names", "diagnostics"],
-      ["Slowest Spans", "diagnostics"],
       ["Third-party notices", "open-source-licenses"],
       ["Your dictionary", "speech-dictionary"],
     ] as const) {

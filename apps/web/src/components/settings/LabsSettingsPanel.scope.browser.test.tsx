@@ -39,6 +39,7 @@ const config = Schema.decodeSync(ServerConfig)({
     localTracingEnabled: false,
     otlpTracesEnabled: false,
     otlpMetricsEnabled: false,
+    otlpLogsEnabled: false,
   },
   settings: {},
 });

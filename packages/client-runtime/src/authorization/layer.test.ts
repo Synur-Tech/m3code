@@ -338,7 +338,7 @@ describe("RemoteEnvironmentAuthorization", () => {
         _tag: "Success",
         success: directWebSocketHeaders
           ? {
-              socketUrl: `${ENDPOINT.wsBaseUrl}/ws`,
+              socketUrl: expect.stringContaining(`${ENDPOINT.wsBaseUrl}/ws?`),
               socketHeaders: { authorization: "Bearer bearer-token" },
             }
           : { socketUrl: expect.stringContaining("wsTicket=cold-ticket") },
@@ -696,7 +696,7 @@ describe("RemoteEnvironmentAuthorization", () => {
 
       expect(authorized.httpBaseUrl).toBe("http://192.168.1.10:3773/");
       expect(authorized.socketUrl).toMatch(/^ws:\/\/192\.168\.1\.10:3773\/ws\?/);
-      expect(new URL(authorized.socketUrl).searchParams.get("connectionMethod")).toBe("direct");
+      expect(authorized.socketUrl).not.toContain("connectionMethod");
       expect(yield* Ref.get(harness.bootstrapCalls)).toBe(0);
       expect(harness.fetch.calls.map(([url]) => String(url))).toEqual([
         "http://192.168.1.10:3773/.well-known/t3/environment",

@@ -482,14 +482,28 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           Effect.sync(() => realpath.mockImplementation(native.realpath)),
         );
 
+        const optedIn = yield* WorkspaceFileSystem.make.pipe(
+          Effect.provide(
+            ServerSettings.ServerSettingsService.layerTest({
+              allowOutOfWorkspaceFileReads: true,
+            }),
+          ),
+          Effect.provide(layerKnownWorkspacesTest),
+        );
+
         const relative = yield* workspaceFileSystem.readFile({ cwd, relativePath: "notes.md" });
-        const absolute = yield* workspaceFileSystem.readFile({
+        const absoluteInside = yield* workspaceFileSystem.readFile({
+          cwd,
+          relativePath: path.join(cwd, "notes.md"),
+        });
+        const absoluteOutside = yield* optedIn.readFile({
           cwd,
           relativePath: path.join(outsideDir, "report.md"),
         });
 
         expect(relative.contents).toBe("# Notes\n");
-        expect(absolute.contents).toBe("# Report\n");
+        expect(absoluteInside.contents).toBe("# Notes\n");
+        expect(absoluteOutside.contents).toBe("# Report\n");
         expect(realpath).toHaveBeenCalled();
       }),
     );
