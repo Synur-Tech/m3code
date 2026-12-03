@@ -16,6 +16,7 @@ permissions:
 jobs:
   build-mac-arm64:
     name: Build macOS arm64 (unsigned)
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -38,31 +39,46 @@ jobs:
       - name: Prepare rolling release assets
         run: |
           set -euo pipefail
+          short_sha="${GITHUB_SHA:0:10}"
+          asset_name="M3-Code-arm64-${short_sha}.zip"
           zip_file="$(find release -maxdepth 1 -name '*-arm64.zip' | head -n 1)"
           test -n "$zip_file"
-          cp "$zip_file" release/M3-Code-arm64.zip
+          cp "$zip_file" "release/${asset_name}"
           version="$(jq -r '.version' apps/desktop/package.json)"
           jq -n \
             --arg sha "${GITHUB_SHA}" \
             --arg version "$version" \
+            --arg asset "$asset_name" \
             --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{sha: $sha, version: $version, asset: "M3-Code-arm64.zip", builtAt: $builtAt}' \
+            '{sha: $sha, version: $version, asset: $asset, builtAt: $builtAt}' \
             > release/latest-main.json
+          echo "asset_name=${asset_name}" >> "$GITHUB_OUTPUT"
+        id: assets
 
       - name: Publish rolling main-latest prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          ASSET_NAME: ${{ steps.assets.outputs.asset_name }}
         run: |
           set -euo pipefail
           TAG="main-latest"
           NOTES="Rolling unsigned macOS Apple Silicon build from \`main\` (\`${GITHUB_SHA:0:10}\`)."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/M3-Code-arm64.zip release/latest-main.json --clobber
+            # Upload the commit-stamped ZIP before updating latest-main.json so readers never see a mismatched pair.
+            gh release upload "$TAG" "release/${ASSET_NAME}" --clobber
+            gh release upload "$TAG" release/latest-main.json --clobber
             gh release edit "$TAG" --target "$GITHUB_SHA" --notes "$NOTES"
           else
-            gh release create "$TAG" release/M3-Code-arm64.zip release/latest-main.json \
+            gh release create "$TAG" "release/${ASSET_NAME}" release/latest-main.json \
               --prerelease \
               --target "$GITHUB_SHA" \
               --title "M3 Code (main latest)" \
               --notes "$NOTES"
           fi
+
+          # Keep the 3 newest commit-stamped ZIPs so in-flight downloads do not 404.
+          stale_assets="$(gh release view "$TAG" --json assets --jq \
+            '[.assets[] | select(.name | test("^M3-Code-arm64-[0-9a-f]+\\.zip$"))] | sort_by(.updatedAt) | reverse | .[3:] | .[].name')"
+          for old_asset in $stale_assets; do
+            gh release delete-asset "$TAG" "$old_asset" --yes || true
+          done
