@@ -807,9 +807,13 @@ describe("IssueService with a standalone tracker", () => {
           displayName: "Vikunja",
           host: "vikunja.io",
           scopeNoun: "project",
-          requiresBaseUrl: true,
-          baseUrlPlaceholder: "https://vikunja.example.com",
-          credential: { label: "API token", helpUrl: null },
+          credential: {
+            label: "API token",
+            helpUrl: null,
+            fields: [
+              { key: "url", label: "Server URL", placeholder: "https://vikunja.example.com" },
+            ],
+          },
         },
         resolveBaseUrl: () => baseUrlFor,
         resolveHost: () => Effect.map(baseUrlFor, (baseUrl) => new URL(baseUrl).host.toLowerCase()),

@@ -614,10 +614,6 @@ export const StandaloneIssueTrackerDescriptor = Schema.Struct({
   host: TrimmedNonEmptyString,
   /** What the tracker calls its container, in the singular: "team" on Linear, "project" on Jira. */
   scopeNoun: TrimmedNonEmptyString,
-  /** True for self-hosted trackers where the user supplies their instance's base URL. */
-  requiresBaseUrl: Schema.optional(Schema.Boolean),
-  /** Placeholder shown in the base URL input for self-hosted trackers. */
-  baseUrlPlaceholder: Schema.optional(TrimmedNonEmptyString),
   credential: Schema.Struct({
     /** What the tracker calls the credential: "Personal API key", "API token". */
     label: TrimmedNonEmptyString,
@@ -625,7 +621,8 @@ export const StandaloneIssueTrackerDescriptor = Schema.Struct({
     helpUrl: Schema.NullOr(TrimmedNonEmptyString),
     /**
      * What the tracker must be told beside the secret, in the order a form asks: a Jira site, the
-     * account's email. None of it is secret. Absent for a tracker its key alone identifies.
+     * account's email, a self-hosted Vikunja's server URL. None of it is secret. Absent for a
+     * tracker its key alone identifies.
      */
     fields: Schema.optional(
       Schema.Array(
@@ -685,7 +682,7 @@ export const IssueTrackerConnection = Schema.Struct({
   account: Schema.NullOr(TrimmedNonEmptyString),
   /** Why a stored credential did not work, when it did not. */
   detail: Schema.NullOr(TrimmedNonEmptyString),
-  /** Configured instance base URL for self-hosted trackers. */
+  /** The instance base URL a self-hosted tracker's requests go to. */
   baseUrl: Schema.optional(TrimmedNonEmptyString),
   /** The workspace the credential reaches, as its issue URLs name it; links elsewhere are foreign. */
   workspace: Schema.optional(TrimmedNonEmptyString),
@@ -720,9 +717,10 @@ export const IssueTrackerConnectInput = Schema.Struct({
   accountId: Schema.optional(IssueTrackerAccountId),
   addAccount: Schema.optional(Schema.Boolean),
   token: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
-  /** Required for self-hosted trackers when connecting; ignored on disconnect. */
-  baseUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
-  /** A value for each of the tracker's `credential.fields`; ignored when disconnecting. */
+  /**
+   * A value for each of the tracker's `credential.fields`; one left out keeps the account's saved
+   * value. Ignored when disconnecting.
+   */
   fields: Schema.optional(
     Schema.Record(Schema.String, TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
   ),

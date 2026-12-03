@@ -16,6 +16,7 @@ import {
   type IssueTrackerCredential,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import { isInternalNetworkHost } from "@t3tools/source-control-core/shared/outboundHost";
 
 import type { AdfNode } from "./adf.ts";
 
@@ -135,14 +136,17 @@ export const fail = (
   });
 
 /**
- * `acme`, `acme.atlassian.net` or any page of the site, as the origin requests go to. Https only:
- * the email and token ride on every request.
+ * `acme`, `acme.atlassian.net` or any page of the site, as the origin requests go to. Https only,
+ * and never this machine or a private network: the email and token ride on every request.
  */
 export function siteOrigin(site: string): string | null {
   const trimmed = site.trim();
   const named = /^[a-z0-9-]+$/i.test(trimmed) ? `${trimmed}.atlassian.net` : trimmed;
   const url = URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(named) ? named : `https://${named}`);
-  return url === null || url.protocol !== "https:" || !url.hostname.includes(".")
+  return url === null ||
+    url.protocol !== "https:" ||
+    !url.hostname.includes(".") ||
+    isInternalNetworkHost(url.hostname)
     ? null
     : url.origin;
 }

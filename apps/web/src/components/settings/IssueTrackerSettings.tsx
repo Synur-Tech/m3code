@@ -141,10 +141,8 @@ function TrackerRow({
     readonly text: string;
   } | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
-  const fields = credentialFieldsFor(tracker, gt`Server URL`);
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(
-    savedCredentialFields(tracker),
-  );
+  const fields = tracker.credential.fields ?? [];
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(tracker.fields ?? {});
 
   const submit = async (token: string | null, values = drafts, addAccount = false) => {
     const missing = fields.find((field) => !values[field.key]?.trim());
@@ -163,7 +161,13 @@ function TrackerRow({
         tracker: tracker.tracker,
         token,
         ...(addAccount ? { addAccount } : { accountId: tracker.accountId }),
-        ...(token === null ? {} : credentialFieldsInput(tracker, fields, values)),
+        ...(token === null || fields.length === 0
+          ? {}
+          : {
+              fields: Object.fromEntries(
+                fields.map((field) => [field.key, values[field.key]!.trim()]),
+              ),
+            }),
       },
     });
     setBusy(false);
@@ -418,53 +422,6 @@ function ProjectBindings({
 
 type CredentialField = NonNullable<IssueTrackerConnection["credential"]["fields"]>[number];
 
-/** Self-hosted trackers (Vikunja) take their instance URL as `baseUrl`, not as a credential field. */
-const SERVER_URL_FIELD_KEY = "baseUrl";
-
-function credentialFieldsFor(
-  tracker: IssueTrackerConnection,
-  serverUrlLabel: string,
-): ReadonlyArray<CredentialField> {
-  const fields = tracker.credential.fields ?? [];
-  if (!tracker.requiresBaseUrl) return fields;
-  return [
-    {
-      key: SERVER_URL_FIELD_KEY,
-      label: serverUrlLabel,
-      placeholder: tracker.baseUrlPlaceholder ?? "https://example.com",
-    },
-    ...fields,
-  ];
-}
-
-function savedCredentialFields(tracker: IssueTrackerConnection): Readonly<Record<string, string>> {
-  const saved = tracker.fields ?? {};
-  return tracker.requiresBaseUrl && tracker.baseUrl
-    ? { ...saved, [SERVER_URL_FIELD_KEY]: tracker.baseUrl }
-    : saved;
-}
-
-function credentialFieldsInput(
-  tracker: IssueTrackerConnection,
-  fields: ReadonlyArray<CredentialField>,
-  values: Readonly<Record<string, string>>,
-): { readonly baseUrl?: string; readonly fields?: Readonly<Record<string, string>> } {
-  const trackerFields = fields.filter(
-    (field) => !tracker.requiresBaseUrl || field.key !== SERVER_URL_FIELD_KEY,
-  );
-  const baseUrl = tracker.requiresBaseUrl ? values[SERVER_URL_FIELD_KEY]?.trim() : undefined;
-  return {
-    ...(baseUrl ? { baseUrl } : {}),
-    ...(trackerFields.length === 0
-      ? {}
-      : {
-          fields: Object.fromEntries(
-            trackerFields.map((field) => [field.key, values[field.key]!.trim()]),
-          ),
-        }),
-  };
-}
-
 /** What a tracker needs beside its secret, such as a Jira site and email. */
 function CredentialFieldRows({
   fields,
@@ -529,7 +486,7 @@ function AddAccountRow({
   return (
     <>
       <CredentialFieldRows
-        fields={credentialFieldsFor(tracker, gt`Server URL`)}
+        fields={tracker.credential.fields ?? []}
         inputId={inputId}
         values={values}
         onChange={setValues}

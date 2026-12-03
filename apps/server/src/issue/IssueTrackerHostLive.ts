@@ -15,6 +15,10 @@ import {
   type IssueTrackerCredential,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import {
+  VIKUNJA_KIND,
+  VIKUNJA_SERVER_URL_FIELD,
+} from "@t3tools/issue-tracker-vikunja/shared/issueUrl";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
@@ -61,41 +65,53 @@ export function decodeIssueTrackerCredential(bytes: Uint8Array): IssueTrackerCre
   return Option.getOrElse(decodeStored(text), () => ({ token: text, fields: {} }));
 }
 
+/**
+ * An account's saved credential. A Vikunja account saved before its server URL was a credential
+ * field reads that URL from the secret it was kept in; a URL saved as a field wins.
+ */
+export const readIssueTrackerCredential = Effect.fn("IssueTrackerHostLive.readCredential")(
+  function* (
+    secrets: ServerSecretStore.ServerSecretStore["Service"],
+    tracker: IssueTrackerKind,
+    accountId: IssueTrackerAccountId | null,
+  ) {
+    const stored = yield* secrets.get(issueTrackerSecretName(tracker, accountId));
+    if (Option.isNone(stored)) return Option.none<IssueTrackerCredential>();
+    const credential = decodeIssueTrackerCredential(stored.value);
+    if (tracker !== VIKUNJA_KIND || credential.fields[VIKUNJA_SERVER_URL_FIELD] !== undefined) {
+      return Option.some(credential);
+    }
+    const legacyBaseUrl = yield* secrets.get(issueTrackerBaseUrlSecretName(tracker, accountId));
+    if (Option.isNone(legacyBaseUrl)) return Option.some(credential);
+    return Option.some<IssueTrackerCredential>({
+      ...credential,
+      fields: {
+        ...credential.fields,
+        [VIKUNJA_SERVER_URL_FIELD]: decoder.decode(legacyBaseUrl.value),
+      },
+    });
+  },
+);
+
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
-  const readSecret = (
-    tracker: IssueTrackerKind,
-    nameFor: (accountId: IssueTrackerAccountId | null) => string,
-    operation: string,
-  ) =>
-    Effect.flatMap(IssueTrackerHost.IssueTrackerAccount, (accountId) =>
-      secrets.get(nameFor(accountId)),
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new IssueTrackerError({
-            tracker,
-            operation,
-            reason: "failed",
-            detail: "The stored credential could not be read.",
-            cause,
-          }),
-      ),
-    );
   return IssueTrackerHost.IssueTrackerHost.of({
     credentials: {
       get: (tracker) =>
-        readSecret(
-          tracker,
-          (accountId) => issueTrackerSecretName(tracker, accountId),
-          "readCredential",
-        ).pipe(Effect.map(Option.map(decodeIssueTrackerCredential))),
-      getBaseUrl: (tracker) =>
-        readSecret(
-          tracker,
-          (accountId) => issueTrackerBaseUrlSecretName(tracker, accountId),
-          "readBaseUrl",
-        ).pipe(Effect.map(Option.map((bytes) => decoder.decode(bytes)))),
+        Effect.flatMap(IssueTrackerHost.IssueTrackerAccount, (accountId) =>
+          readIssueTrackerCredential(secrets, tracker, accountId),
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new IssueTrackerError({
+                tracker,
+                operation: "readCredential",
+                reason: "failed",
+                detail: "The stored credential could not be read.",
+                cause,
+              }),
+          ),
+        ),
     },
   });
 });

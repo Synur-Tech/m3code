@@ -155,8 +155,40 @@ describe("JiraIssueTracker", () => {
         .probeCredential({ token: "t", fields: { site: "http://plain.test", email: "j@a.test" } })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("unauthenticated");
+
+      const sentBefore = requests.length;
+      const internal = yield* api
+        .probeCredential({
+          token: "t",
+          fields: { site: "https://169.254.169.254", email: "j@a.test" },
+        })
+        .pipe(Effect.flip);
+      expect(internal.reason).toBe("unauthenticated");
+      expect(requests).toHaveLength(sentBefore);
     }),
   );
+
+  it.each([
+    "http://acme.atlassian.net",
+    "https://127.0.0.1",
+    "https://10.1.2.3",
+    "https://172.20.0.1",
+    "https://192.168.0.10",
+    "https://169.254.169.254",
+    "https://[fd00:ec2::254]",
+    "https://[fe80::1]",
+    "https://metadata.google.internal",
+  ])("never sends the credential to %s", (site) => {
+    expect(JiraApi.siteOrigin(site)).toBeNull();
+  });
+
+  it.each([
+    ["acme", "https://acme.atlassian.net"],
+    ["acme.atlassian.net", "https://acme.atlassian.net"],
+    ["https://jira.example.com/browse/ENG-1", "https://jira.example.com"],
+  ])("sends %s's credential to %s", (site, origin) => {
+    expect(JiraApi.siteOrigin(site)).toBe(origin);
+  });
 
   it.effect("lists a project's issues with every filter in the query", () =>
     Effect.gen(function* () {

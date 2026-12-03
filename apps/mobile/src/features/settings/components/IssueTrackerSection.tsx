@@ -162,7 +162,6 @@ export function IssueTrackerCredentialForm(props: {
   const gt = useGT();
   const { environmentId, tracker } = props;
   const connect = useAtomCommand(issueTrackerEnvironment.connect, { reportFailure: false });
-  const [baseUrlDraft, setBaseUrlDraft] = useState(props.addAccount ? "" : (tracker.baseUrl ?? ""));
   const [draft, setDraft] = useState("");
   const fields = tracker.credential.fields ?? [];
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(
@@ -172,25 +171,15 @@ export function IssueTrackerCredentialForm(props: {
   const [failure, setFailure] = useState<string | null>(null);
   const complete = fields.every((field) => drafts[field.key]?.trim());
   const submit = async (token: string | null) => {
-    const trimmedBaseUrl = baseUrlDraft.trim();
-    if (token !== null && tracker.requiresBaseUrl && !trimmedBaseUrl) {
-      setFailure(gt`Enter your ${{ tracker: tracker.displayName }} server URL first.`);
-      return;
-    }
     if (token !== null && !complete) return;
     setBusy(true);
     setFailure(null);
-    const baseUrlField =
-      tracker.requiresBaseUrl && token !== null && trimmedBaseUrl
-        ? { baseUrl: trimmedBaseUrl }
-        : {};
     const result = await connect({
       environmentId,
       input: {
         tracker: tracker.tracker,
         token,
         ...(props.addAccount ? { addAccount: true } : { accountId: tracker.accountId }),
-        ...baseUrlField,
         ...(token === null || fields.length === 0
           ? {}
           : {
@@ -203,10 +192,7 @@ export function IssueTrackerCredentialForm(props: {
     setBusy(false);
     if (!AsyncResult.isFailure(result)) {
       setDraft("");
-      if (props.addAccount) {
-        setBaseUrlDraft("");
-        setDrafts({});
-      }
+      if (props.addAccount) setDrafts({});
       return;
     }
     const error = squashAtomCommandFailure(result);
@@ -217,18 +203,6 @@ export function IssueTrackerCredentialForm(props: {
   const replacing = tracker.connected && !props.addAccount;
   return (
     <View className="gap-3 p-4">
-      {tracker.requiresBaseUrl ? (
-        <ConnectionFormField
-          label={gt`Server URL`}
-          placeholder={tracker.baseUrlPlaceholder ?? "https://example.com"}
-          value={baseUrlDraft}
-          onChangeText={setBaseUrlDraft}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          editable={!locked}
-        />
-      ) : null}
       {fields.map((field) => (
         <ConnectionFormField
           key={field.key}

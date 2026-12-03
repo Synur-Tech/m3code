@@ -1,12 +1,15 @@
 import { IssueTrackerKind } from "@t3tools/contracts";
+import { isInternalNetworkHost } from "@t3tools/source-control-core/shared/outboundHost";
 
 export const VIKUNJA_KIND = IssueTrackerKind.make("vikunja");
 export const VIKUNJA_DEFAULT_HOST = "vikunja.io";
+/** The credential field an account's server URL is saved under. */
+export const VIKUNJA_SERVER_URL_FIELD = "url";
 
 /**
- * Normalizes a self-hosted Vikunja instance URL (e.g. `https://vikunja.example.com`,
- * `https://vikunja.example.com/api/v1`, or `http://localhost:3456/`) into a clean origin + optional
- * base path without a trailing slash.
+ * Normalizes a self-hosted Vikunja instance URL (e.g. `https://vikunja.example.com` or
+ * `https://vikunja.example.com/api/v1`) into a clean origin + optional base path without a
+ * trailing slash. Https on a public host only: the API token rides on every request.
  */
 export function normalizeVikunjaBaseUrl(input: string): string | null {
   const trimmed = input.trim();
@@ -17,7 +20,7 @@ export function normalizeVikunjaBaseUrl(input: string): string | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  if (parsed.protocol !== "https:" || isInternalNetworkHost(parsed.hostname)) return null;
   if (parsed.username || parsed.password) return null;
   const pathname = parsed.pathname
     .replace(/\/+$/u, "")

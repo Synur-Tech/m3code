@@ -29,15 +29,17 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as IssueService from "./IssueService.ts";
 import {
-  decodeIssueTrackerCredential,
   encodeIssueTrackerCredential,
   issueTrackerBaseUrlSecretName,
   issueTrackerSecretName,
+  readIssueTrackerCredential,
 } from "./IssueTrackerHostLive.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
-const decoder = new TextDecoder();
-const encoder = new TextEncoder();
+const sameCredential = (left: IssueTrackerCredential, right: IssueTrackerCredential) =>
+  left.token === right.token &&
+  Object.keys(left.fields).length === Object.keys(right.fields).length &&
+  Object.entries(left.fields).every(([key, value]) => right.fields[key] === value);
 
 export class IssueTrackerConnections extends Context.Service<
   IssueTrackerConnections,
@@ -125,9 +127,8 @@ const make = Effect.gen(function* () {
     api: StandaloneIssueTrackerApi,
     accountId: IssueTrackerAccountId | null,
     credential: IssueTrackerCredential,
-    baseUrl?: string,
   ) =>
-    api.probeCredential(credential, baseUrl).pipe(
+    api.probeCredential(credential).pipe(
       Effect.map((probe): IssueTrackerConnection => ({
         ...api.standalone,
         ...accountFields(accountId),
@@ -135,11 +136,7 @@ const make = Effect.gen(function* () {
         connected: true,
         account: probe.account,
         detail: null,
-        ...(probe.baseUrl !== undefined
-          ? { baseUrl: probe.baseUrl }
-          : baseUrl !== undefined
-            ? { baseUrl }
-            : {}),
+        ...(probe.baseUrl === undefined ? {} : { baseUrl: probe.baseUrl }),
         ...(probe.workspace === undefined ? {} : { workspace: probe.workspace }),
         scopes: probe.scopes,
         fields: credential.fields,
@@ -151,32 +148,27 @@ const make = Effect.gen(function* () {
           connected: true,
           account: null,
           detail: IssueService.trackerDetail(error),
-          ...(baseUrl === undefined ? {} : { baseUrl }),
           scopes: [],
           fields: credential.fields,
         }),
       ),
     );
 
-  const current = (api: StandaloneIssueTrackerApi, accountId: IssueTrackerAccountId | null) =>
-    Effect.all({
-      storedToken: secrets.get(issueTrackerSecretName(api.kind, accountId)),
-      storedBaseUrl: api.standalone.requiresBaseUrl
-        ? secrets.get(issueTrackerBaseUrlSecretName(api.kind, accountId))
-        : Effect.succeed(Option.none<Uint8Array>()),
-    }).pipe(
+  const storedCredential = (
+    api: StandaloneIssueTrackerApi,
+    accountId: IssueTrackerAccountId | null,
+  ) =>
+    readIssueTrackerCredential(secrets, api.kind, accountId).pipe(
       Effect.mapError(secretFailure(api.kind, "The stored credential could not be read.")),
-      Effect.flatMap(({ storedToken, storedBaseUrl }) => {
-        const baseUrl = Option.isSome(storedBaseUrl)
-          ? decoder.decode(storedBaseUrl.value)
-          : undefined;
-        return Option.isNone(storedToken)
-          ? Effect.succeed({
-              ...disconnected(api, accountId),
-              ...(baseUrl === undefined ? {} : { baseUrl }),
-            })
-          : status(api, accountId, decodeIssueTrackerCredential(storedToken.value), baseUrl);
-      }),
+    );
+
+  const current = (api: StandaloneIssueTrackerApi, accountId: IssueTrackerAccountId | null) =>
+    storedCredential(api, accountId).pipe(
+      Effect.flatMap((stored) =>
+        Option.isNone(stored)
+          ? Effect.succeed(disconnected(api, accountId))
+          : status(api, accountId, stored.value),
+      ),
     );
 
   const list: IssueTrackerConnections["Service"]["list"] = Effect.all({
@@ -219,11 +211,9 @@ const make = Effect.gen(function* () {
     yield* secrets
       .remove(issueTrackerSecretName(api.kind, accountId))
       .pipe(Effect.mapError(secretFailure(api.kind, "The credential could not be removed.")));
-    if (api.standalone.requiresBaseUrl) {
-      yield* secrets
-        .remove(issueTrackerBaseUrlSecretName(api.kind, accountId))
-        .pipe(Effect.mapError(secretFailure(api.kind, "The server URL could not be removed.")));
-    }
+    yield* secrets
+      .remove(issueTrackerBaseUrlSecretName(api.kind, accountId))
+      .pipe(Effect.mapError(secretFailure(api.kind, "The server URL could not be removed.")));
     // Bindings to an account nobody is signed into would only produce errors in every listing.
     yield* bindings
       .removeAccount({ tracker: api.kind, accountId })
@@ -236,9 +226,7 @@ const make = Effect.gen(function* () {
     api: StandaloneIssueTrackerApi,
     accountId: IssueTrackerAccountId | null,
     credential: IssueTrackerCredential,
-    baseUrl?: string,
   ) {
-    const wanted = decoder.decode(encodeIssueTrackerCredential(credential));
     const saved = yield* bindings.listAccounts.pipe(
       Effect.mapError(secretFailure(api.kind, "The saved accounts could not be read.")),
     );
@@ -249,18 +237,8 @@ const make = Effect.gen(function* () {
         .map((account) => account.accountId),
     ].filter((other) => other !== accountId);
     for (const other of others) {
-      const stored = yield* secrets
-        .get(issueTrackerSecretName(api.kind, other))
-        .pipe(Effect.mapError(secretFailure(api.kind, "The stored credential could not be read.")));
-      if (Option.isNone(stored) || decoder.decode(stored.value) !== wanted) continue;
-      if (!api.standalone.requiresBaseUrl) return true;
-      const storedBaseUrl = yield* secrets
-        .get(issueTrackerBaseUrlSecretName(api.kind, other))
-        .pipe(Effect.mapError(secretFailure(api.kind, "The stored server URL could not be read.")));
-      const otherBaseUrl = Option.isSome(storedBaseUrl)
-        ? decoder.decode(storedBaseUrl.value)
-        : undefined;
-      if (otherBaseUrl === baseUrl) return true;
+      const stored = yield* storedCredential(api, other);
+      if (Option.isSome(stored) && sameCredential(stored.value, credential)) return true;
     }
     return false;
   });
@@ -285,30 +263,24 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    let baseUrl = input.baseUrl;
-    if (api.standalone.requiresBaseUrl && baseUrl === undefined && !addAccount) {
-      const storedBaseUrl = yield* secrets
-        .get(issueTrackerBaseUrlSecretName(api.kind, input.accountId ?? null))
-        .pipe(Effect.mapError(secretFailure(api.kind, "The stored server URL could not be read.")));
-      if (Option.isSome(storedBaseUrl)) {
-        baseUrl = decoder.decode(storedBaseUrl.value);
-      }
-    }
-    const wanted = api.standalone.credential.fields ?? [];
-    const missing = wanted.find((field) => input.fields?.[field.key] === undefined);
-    if (missing !== undefined) {
-      return yield* new IssueTrackerConnectionError({
-        tracker: input.tracker,
-        reason: "rejected",
-        detail: `${api.standalone.displayName} needs its ${missing.label.toLowerCase()} too.`,
-      });
-    }
+    const savedFields: Readonly<Record<string, string>> = addAccount
+      ? {}
+      : Option.match(yield* storedCredential(api, input.accountId ?? null), {
+          onNone: () => ({}),
+          onSome: (saved) => saved.fields,
+        });
+    // A field left out keeps its saved value; the tracker's probe refuses one it still lacks.
     const credential: IssueTrackerCredential = {
       token,
-      fields: Object.fromEntries(wanted.map((field) => [field.key, input.fields![field.key]!])),
+      fields: Object.fromEntries(
+        (api.standalone.credential.fields ?? []).flatMap((field) => {
+          const value = input.fields?.[field.key] ?? savedFields[field.key];
+          return value === undefined ? [] : [[field.key, value] as const];
+        }),
+      ),
     };
     // The tracker is asked before the lock, so a slow probe never holds up other settings.
-    const probed = yield* api.probeCredential(credential, baseUrl).pipe(
+    const probed = yield* api.probeCredential(credential).pipe(
       Effect.mapError(
         (error) =>
           new IssueTrackerConnectionError({
@@ -319,7 +291,6 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    const resolvedBaseUrl = probed.baseUrl ?? baseUrl;
     const accountId = yield* accountLock.withPermits(1)(
       Effect.gen(function* () {
         const accountId = addAccount
@@ -331,7 +302,7 @@ const make = Effect.gen(function* () {
                 ),
             )
           : yield* requireAccount(api.kind, input.accountId);
-        if (yield* heldElsewhere(api, accountId, credential, resolvedBaseUrl)) {
+        if (yield* heldElsewhere(api, accountId, credential)) {
           return yield* new IssueTrackerConnectionError({
             tracker: input.tracker,
             reason: "failed",
@@ -344,33 +315,11 @@ const make = Effect.gen(function* () {
             encodeIssueTrackerCredential(credential),
           )
           .pipe(Effect.mapError(secretFailure(api.kind, "The credential could not be stored.")));
-        if (api.standalone.requiresBaseUrl && resolvedBaseUrl !== undefined) {
-          yield* secrets
-            .set(
-              issueTrackerBaseUrlSecretName(api.kind, accountId),
-              encoder.encode(resolvedBaseUrl),
-            )
-            .pipe(
-              Effect.tapError(() =>
-                addAccount
-                  ? Effect.ignore(secrets.remove(issueTrackerSecretName(api.kind, accountId)))
-                  : Effect.void,
-              ),
-              Effect.mapError(secretFailure(api.kind, "The server URL could not be stored.")),
-            );
-        }
         if (addAccount && accountId !== null) {
           const createdAt = DateTime.formatIso(yield* DateTime.now);
           yield* bindings.addAccount({ tracker: api.kind, accountId, createdAt }).pipe(
             Effect.tapError(() =>
-              Effect.all([
-                Effect.ignore(secrets.remove(issueTrackerSecretName(api.kind, accountId))),
-                api.standalone.requiresBaseUrl
-                  ? Effect.ignore(
-                      secrets.remove(issueTrackerBaseUrlSecretName(api.kind, accountId)),
-                    )
-                  : Effect.void,
-              ]),
+              Effect.ignore(secrets.remove(issueTrackerSecretName(api.kind, accountId))),
             ),
             Effect.mapError(secretFailure(api.kind, "The account could not be saved.")),
           );
@@ -385,7 +334,7 @@ const make = Effect.gen(function* () {
       connected: true,
       account: probed.account,
       detail: null,
-      ...(resolvedBaseUrl === undefined ? {} : { baseUrl: resolvedBaseUrl }),
+      ...(probed.baseUrl === undefined ? {} : { baseUrl: probed.baseUrl }),
       ...(probed.workspace === undefined ? {} : { workspace: probed.workspace }),
       scopes: probed.scopes,
       fields: credential.fields,

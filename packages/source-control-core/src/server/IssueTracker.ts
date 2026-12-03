@@ -231,22 +231,17 @@ export interface StandaloneIssueTrackerApi extends IssueTrackerApi {
     baseUrl?: string,
   ) => (IssueLink & { readonly workspace: string }) | null;
   /**
-   * Resolves the active host for a self-hosted standalone tracker from its stored base URL.
+   * Resolves the active host for a self-hosted standalone tracker from the account's base URL.
    * Fixed-host trackers omit this and use `standalone.host`.
    */
   readonly resolveHost?: () => Effect.Effect<string, IssueTrackerError>;
-  /**
-   * Resolves the stored base URL for a self-hosted standalone tracker, or null if not configured.
-   */
+  /** Resolves the account's base URL for a self-hosted tracker, or null when none is configured. */
   readonly resolveBaseUrl?: () => Effect.Effect<string | null, IssueTrackerError>;
   /**
    * Who a credential signs in as and which scopes it reaches, asked of the tracker itself. Run on
    * a credential before it is stored, and on the stored one to report connection status.
    */
-  readonly probeCredential: (
-    credential: IssueTrackerCredential,
-    baseUrl?: string,
-  ) => Effect.Effect<
+  readonly probeCredential: (credential: IssueTrackerCredential) => Effect.Effect<
     {
       readonly account: string;
       /** Connected instance host for self-hosted trackers, overriding `standalone.host`. */

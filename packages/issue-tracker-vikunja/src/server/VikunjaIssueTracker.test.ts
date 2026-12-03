@@ -58,6 +58,7 @@ function makeFakeApi(overrides: Partial<VikunjaApi.VikunjaApi["Service"]> = {}) 
 
   const service: VikunjaApi.VikunjaApi["Service"] = {
     resolveBaseUrl: () => Effect.succeed(BASE_URL),
+    baseUrlOf: (credential) => normalizeVikunjaBaseUrl(credential.fields["url"] ?? ""),
     viewer: () => Effect.succeed({ user: ALICE, baseUrl: BASE_URL }),
     listProjects: () =>
       Effect.succeed([
@@ -121,11 +122,28 @@ describe("Vikunja URL helpers", () => {
     expect(normalizeVikunjaBaseUrl("https://Vikunja.Example.com/api/v1/")).toBe(
       "https://vikunja.example.com",
     );
-    expect(normalizeVikunjaBaseUrl("http://localhost:3456/subpath/")).toBe(
-      "http://localhost:3456/subpath",
+    expect(normalizeVikunjaBaseUrl("https://vikunja.example.com:8443/subpath/")).toBe(
+      "https://vikunja.example.com:8443/subpath",
     );
     expect(normalizeVikunjaBaseUrl("https://user:pass@vikunja.example.com")).toBeNull();
     expect(normalizeVikunjaBaseUrl("ftp://vikunja.example.com")).toBeNull();
+  });
+
+  it.each([
+    "http://vikunja.example.com",
+    "http://localhost:3456",
+    "https://localhost:3456",
+    "https://127.0.0.1",
+    "https://[::1]:3456",
+    "https://10.0.0.7",
+    "https://172.16.4.2",
+    "https://192.168.1.20:3456",
+    "https://169.254.169.254",
+    "https://[fe80::1]",
+    "https://[fd00:ec2::254]",
+    "https://metadata.google.internal",
+  ])("refuses %s as a server URL, so the token is never sent there", (url) => {
+    expect(normalizeVikunjaBaseUrl(url)).toBeNull();
   });
 
   it("parses task URLs only for the connected instance origin and base path", () => {
@@ -156,10 +174,10 @@ describe("VikunjaIssueTracker", () => {
   it.effect("probes credentials and returns non-archived projects as scopes", () =>
     Effect.gen(function* () {
       const tracker = yield* VikunjaIssueTracker.make;
-      const result = yield* tracker.probeCredential(
-        { token: "tk_secret", fields: {} },
-        "https://vikunja.example.com/",
-      );
+      const result = yield* tracker.probeCredential({
+        token: "tk_secret",
+        fields: { url: "https://vikunja.example.com/" },
+      });
       expect(result).toEqual({
         account: "alice",
         host: "vikunja.example.com",
@@ -168,6 +186,23 @@ describe("VikunjaIssueTracker", () => {
         scopes: [{ key: "7", name: "Engineering" }],
       });
     }).pipe(Effect.provide(makeFakeApi())),
+  );
+
+  it.effect("asks for the server URL in the credential form and refuses an unsafe one", () =>
+    Effect.gen(function* () {
+      const tracker = yield* VikunjaIssueTracker.make;
+      expect(tracker.standalone.credential.fields).toEqual([
+        { key: "url", label: "Server URL", placeholder: "https://vikunja.example.com" },
+      ]);
+      const refused = yield* tracker
+        .probeCredential({ token: "tk_secret", fields: { url: "http://10.0.0.7:3456" } })
+        .pipe(Effect.flip);
+      expect(refused.detail).toBe(VikunjaApi.INVALID_SERVER_URL);
+    }).pipe(
+      Effect.provide(
+        makeFakeApi({ viewer: () => Effect.die("the token must not be sent to the server") }),
+      ),
+    ),
   );
 
   it.effect(
