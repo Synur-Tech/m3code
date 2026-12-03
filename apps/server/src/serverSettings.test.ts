@@ -1115,6 +1115,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           providers: { opencode: { serverUrl: "http://127.0.0.1:4096" }, cursor: {} },
           defaultModelSelection: { instanceId: "cursor_work", model: "auto" },
           textGenerationModelSelection: { instanceId: "grok_work", model: "grok-build" },
+          // The fork defaults to local-only fallback; this case covers the cloud fallback.
+          textGenerationFallback: "any",
           providerInstances: {
             cursor_work: {
               driver: "cursor",
