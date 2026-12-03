@@ -87,7 +87,7 @@ it.layer(NodeServices.layer)("DesktopUninstall path resolution", (it) => {
           homeDirectory: home,
           appDataDirectory: appData,
           baseDir: `${home}/.m3`,
-          userDataPath: `${appData}/t3code-v2`,
+          userDataPath: `${appData}/m3code`,
           linuxApplicationsDir: `${home}/.local/share/applications`,
           linuxDesktopEntryName: "com.m3code.m3code.desktop",
           appImagePath: Option.none(),
@@ -97,7 +97,17 @@ it.layer(NodeServices.layer)("DesktopUninstall path resolution", (it) => {
         assert.equal(result.appBundlePath, "/Applications/M3 Code (Beta).app");
         assert.include(result.paths, "/Applications/M3 Code (Beta).app");
         assert.include(result.paths, `${home}/.m3`);
-        assert.include(result.paths, `${appData}/t3code-v2`);
+        assert.include(result.paths, `${appData}/m3code`);
+        for (const upstream of [
+          `${home}/.t3`,
+          `${appData}/t3code-v2`,
+          `${appData}/T3 Code (Alpha)`,
+          `${home}/Library/Caches/com.t3tools.t3code`,
+          `${home}/Library/Preferences/com.t3tools.t3code.plist`,
+          `${home}/Library/LaunchAgents/com.t3tools.t3code.service.plist`,
+        ]) {
+          assert.notInclude(result.paths, upstream);
+        }
         assert.include(result.paths, `${home}/Library/Caches/com.m3code.m3code`);
         assert.include(result.paths, `${home}/Library/Preferences/com.m3code.m3code.plist`);
         assert.include(
@@ -125,7 +135,7 @@ it.layer(NodeServices.layer)("DesktopUninstall path resolution", (it) => {
         homeDirectory: home,
         appDataDirectory: appData,
         baseDir: `${home}/.m3`,
-        userDataPath: `${appData}/t3code-dev`,
+        userDataPath: `${appData}/m3code-dev`,
         linuxApplicationsDir: `${home}/.local/share/applications`,
         linuxDesktopEntryName: "com.m3code.m3code.desktop",
         appImagePath: Option.none(),
@@ -152,7 +162,7 @@ it.layer(NodeServices.layer)("DesktopUninstall path resolution", (it) => {
           homeDirectory: home,
           appDataDirectory: appData,
           baseDir: `${home}/.m3`,
-          userDataPath: `${appData}/t3code-v2`,
+          userDataPath: `${appData}/m3code`,
           linuxApplicationsDir: `${home}/.local/share/applications`,
           linuxDesktopEntryName: "com.m3code.m3code.desktop",
           appImagePath: Option.some(`${home}/Applications/M3Code.AppImage`),
@@ -185,7 +195,7 @@ it.layer(NodeServices.layer)("DesktopUninstall path resolution", (it) => {
         homeDirectory: home,
         appDataDirectory: path.join(home, ".config"),
         baseDir: home,
-        userDataPath: path.join(home, ".config", "t3code-v2"),
+        userDataPath: path.join(home, ".config", "m3code"),
         linuxApplicationsDir: path.join(home, ".local", "share", "applications"),
         linuxDesktopEntryName: "com.m3code.m3code.desktop",
         appImagePath: Option.none(),

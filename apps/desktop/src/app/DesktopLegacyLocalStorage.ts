@@ -21,7 +21,8 @@ export class DesktopLegacyLocalStorage extends Context.Service<
 >()("@t3tools/desktop/app/DesktopLegacyLocalStorage") {}
 
 const MARKER_FILE_NAME = "v1-local-storage-imported";
-const V1_PROFILE_NAMES = ["M3 Code (Alpha)", "t3code"];
+// Upstream T3 Code's "t3code" V1 profile is not ours to import.
+const V1_PROFILE_NAMES = ["M3 Code (Alpha)"];
 
 const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;

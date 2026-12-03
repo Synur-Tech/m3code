@@ -50,21 +50,18 @@ export interface UninstallPlan {
 
 const DESKTOP_CLI_SHIM_MARKERS = [
   "Written by M3 Code: runs the desktop app's bundled t3 CLI.",
-  "Written by T3 Code: runs the desktop app's bundled t3 CLI.",
 ] as const;
 
 const GNOME_SNAPSHOT_EXTENSION_UUID = "snap-shot@t3.codes";
 
+// Upstream T3 Code's ids and profiles (com.t3tools.*, t3code-v2, "T3 Code (...)") are not ours.
 const APP_DATA_PROFILE_NAMES = [
-  "t3code-v2",
-  "t3code-dev",
-  "t3code",
+  "m3code",
+  "m3code-dev",
   "M3 Code",
   "M3 Code (Beta)",
   "M3 Code (Nightly)",
   "M3 Code (Dev)",
-  "T3 Code (Alpha)",
-  "T3 Code (Dev)",
 ] as const;
 
 const MAC_APP_BUNDLES = ["M3 Code.app", "M3 Code (Beta).app", "M3 Code (Nightly).app"] as const;
@@ -76,39 +73,26 @@ const MAC_CACHE_NAMES = [
   "M3 Code (Beta)",
   "M3 Code (Nightly)",
   "M3 Code (Dev)",
-  "com.t3tools.t3code",
-  "com.t3tools.t3code.ShipIt",
 ] as const;
 
-const MAC_PREFERENCE_FILES = [
-  "com.m3code.m3code.plist",
-  "com.m3code.m3code.helper.plist",
-  "com.t3tools.t3code.plist",
-] as const;
+const MAC_PREFERENCE_FILES = ["com.m3code.m3code.plist", "com.m3code.m3code.helper.plist"] as const;
 
-const MAC_SAVED_STATE_DIRS = [
-  "com.m3code.m3code.savedState",
-  "com.t3tools.t3code.savedState",
-] as const;
+const MAC_SAVED_STATE_DIRS = ["com.m3code.m3code.savedState"] as const;
 
 const MAC_LOG_DIRS = [
   "M3 Code",
   "M3 Code (Beta)",
   "M3 Code (Nightly)",
   "M3 Code (Dev)",
-  "t3code-v2",
+  "m3code",
 ] as const;
 
-const MAC_BUNDLE_STORAGE_IDS = ["com.m3code.m3code", "com.t3tools.t3code"] as const;
+const MAC_BUNDLE_STORAGE_IDS = ["com.m3code.m3code"] as const;
 
-const LINUX_CACHE_NAMES = ["m3code", "M3 Code", "t3code", "t3code-v2"] as const;
+// "t3code" caches (compile cache, updater) are shared with upstream T3 Code; leave them.
+const LINUX_CACHE_NAMES = ["m3code", "M3 Code"] as const;
 
-const WINDOWS_LOCAL_APP_DATA_NAMES = [
-  "M3 Code",
-  "m3code-updater",
-  "t3code-updater",
-  "Programs\\M3 Code",
-] as const;
+const WINDOWS_LOCAL_APP_DATA_NAMES = ["M3 Code", "m3code-updater", "Programs\\M3 Code"] as const;
 
 function isSafeCompleteRemovalPath(input: {
   readonly path: Path.Path;

@@ -403,6 +403,10 @@
       "types": "./src/devHome.ts",
       "import": "./src/devHome.ts"
     },
+    "./m3Identity": {
+      "types": "./src/m3Identity.ts",
+      "import": "./src/m3Identity.ts"
+    },
     "./devProxy": {
       "types": "./src/devProxy.ts",
       "import": "./src/devProxy.ts"
