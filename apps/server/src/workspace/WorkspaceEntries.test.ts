@@ -40,7 +40,7 @@ const layerKnownWorkspacesTest = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
 });
 
 const layerWorkspaceEntries = (settings: { readonly allowOutOfWorkspaceFileReads: boolean }) =>
-  WorkspaceEntries.layer.pipe(
+  Layer.fresh(WorkspaceEntries.layer).pipe(
     Layer.provide(WorkspacePaths.layer),
     Layer.provide(layerKnownWorkspacesTest),
     Layer.provide(ServerSettings.ServerSettingsService.layerTest(settings)),
