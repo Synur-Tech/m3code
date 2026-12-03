@@ -1,6 +1,6 @@
 import type { InferenceServerId, InferenceServerSnapshot, ThreadId } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, part, plural } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 /** A thread's request held in M3's gateway queue for a busy inference server. */
 export interface ThreadInferenceWait {
@@ -44,12 +44,15 @@ export function sameThreadInferenceWait(
 /** "Waiting for rtx · 2 ahead"; "next" once nothing is ahead. */
 export function formatThreadInferenceWait(
   wait: ThreadInferenceWait,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   return resolve(
-    msg(
-      "{ahead, plural, =0 {Waiting for {server} · next} other {Waiting for {server} · {ahead} ahead}}",
-      { server: wait.serverName, ahead: wait.ahead },
-    ),
+    msg`${plural(
+      { ahead: wait.ahead },
+      {
+        "=0": part`Waiting for ${{ server: wait.serverName }} · next`,
+        other: part`Waiting for ${{ server: wait.serverName }} · ${{ ahead: wait.ahead }} ahead`,
+      },
+    )}`,
   );
 }

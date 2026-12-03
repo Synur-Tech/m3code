@@ -889,12 +889,9 @@ function EngineModelsDialog({
                     <Var>{engine.localModels.length}</Var> local model detected.
                   </>
                 }
-                other={
-                  <>
-                    <Var>{engine.localModels.length}</Var> local models detected.
-                  </>
-                }
-              />
+              >
+                <Var>{engine.localModels.length}</Var> local models detected.
+              </Plural>
             </T>
           </DialogDescription>
         </DialogHeader>

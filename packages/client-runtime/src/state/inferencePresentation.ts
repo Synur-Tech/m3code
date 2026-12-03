@@ -11,7 +11,7 @@ import type {
   UnifiedSettings,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import { formatPercent, formatTokens as formatUsageTokens } from "@t3tools/shared/usageFormat";
 
 export type InferenceServers = UnifiedSettings["inferenceServers"];
@@ -87,7 +87,7 @@ export function inferenceServerOutage(
     readonly servers: InferenceServers;
     readonly snapshots: ReadonlyArray<InferenceServerSnapshot>;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): InferenceServerOutage | null {
   if (input.serverId === undefined) return null;
   const config = input.servers[input.serverId as InferenceServerId];
@@ -236,7 +236,7 @@ export interface InferencePromptCacheHealth {
 
 export function describeInferencePromptCache(
   snapshot: Pick<InferenceServerSnapshot, "engine" | "promptCache">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): InferencePromptCacheHealth | null {
   const cache = snapshot.promptCache;
   if (cache === undefined) return null;
@@ -247,10 +247,7 @@ export function describeInferencePromptCache(
       warning: null,
       advice: tensorFold
         ? resolve(
-            msg("Start {engine} with {flag} to keep threads warm, if memory allows.", {
-              engine: "TensorFold",
-              flag: "--prompt-cache-gib",
-            }),
+            msg`Start ${{ engine: "TensorFold" }} with ${{ flag: "--prompt-cache-gib" }} to keep threads warm, if memory allows.`,
           )
         : resolve(msg("Turn on the server's prompt cache to keep threads warm, if memory allows.")),
     };
@@ -280,10 +277,7 @@ export function describeInferencePromptCache(
       ? null
       : tensorFold
         ? resolve(
-            msg("Restart {engine} with a larger {flag}, if memory allows.", {
-              engine: "TensorFold",
-              flag: "--prompt-cache-gib",
-            }),
+            msg`Restart ${{ engine: "TensorFold" }} with a larger ${{ flag: "--prompt-cache-gib" }}, if memory allows.`,
           )
         : resolve(msg("Give the server a larger prompt cache, if memory allows.")),
   };
@@ -297,13 +291,13 @@ function relativeUnitMs(elapsedMs: number): number {
   return elapsedMs < HOUR_MS ? MINUTE_MS : elapsedMs < DAY_MS ? HOUR_MS : DAY_MS;
 }
 
-function checkedAgoLabel(elapsedMs: number, resolve: MFunctionType): string {
+function checkedAgoLabel(elapsedMs: number, resolve: M): string {
   const minutes = Math.floor(elapsedMs / MINUTE_MS);
   if (minutes < 1) return resolve(msg("Checked just now"));
-  if (minutes < 60) return resolve(msg("Checked {minutes}m ago", { minutes }));
+  if (minutes < 60) return resolve(msg`Checked ${{ minutes }}m ago`);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return resolve(msg("Checked {hours}h ago", { hours }));
-  return resolve(msg("Checked {days}d ago", { days: Math.floor(hours / 24) }));
+  if (hours < 24) return resolve(msg`Checked ${{ hours }}h ago`);
+  return resolve(msg`Checked ${{ days: Math.floor(hours / 24) }}d ago`);
 }
 
 export interface InferenceServerProbeFreshness {
@@ -318,7 +312,7 @@ export function describeInferenceServerProbeFreshness(
   checkedAt: string,
   probeIntervalMs: number,
   nowMs: number,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): InferenceServerProbeFreshness | null {
   const checkedMs = Date.parse(checkedAt);
   if (Number.isNaN(checkedMs)) return null;
@@ -401,10 +395,10 @@ export function formatCachedShare(share: number | null): string {
 /** "Last request: 12.3K prompt tokens (80% cached) · TTFT 1.2 s · 35 tok/s · waited 0.4 s" */
 export function formatLastInferenceRequest(
   last: InferenceThreadLastRequest,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   return resolve(
-    msg("Last request: {measures}", { measures: formatLastInferenceRequestMeasures(last) }),
+    msg`Last request: ${{ measures: formatLastInferenceRequestMeasures(last) }}`,
   );
 }
 

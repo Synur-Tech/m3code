@@ -1,5 +1,4 @@
 import type { ServerConfig } from "@t3tools/contracts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -119,11 +118,11 @@ export function connectionSecurityBadge(input: {
 
 export function connectionSecurityBadgeText(
   badge: ConnectionSecurityBadge,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (badge.kind) {
     case "local":
-      return resolve(msg("Local", { $context: "connection security" }));
+      return resolve(msg({ context: "connection security" })`Local`);
     case "e2ee-transport":
       return resolve(msg("E2EE (Tailscale / SSH)"));
     case "e2ee-app":

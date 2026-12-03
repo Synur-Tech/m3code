@@ -288,12 +288,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          msg(
-            "This app build cannot run end-to-end encryption. Update the app to connect to {host}.",
-            {
-              host: connection.label,
-            },
-          ),
+          msg`This app build cannot run end-to-end encryption. Update the app to connect to ${{ host: connection.label }}.`,
         ),
       });
     }

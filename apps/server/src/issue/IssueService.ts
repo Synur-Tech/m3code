@@ -48,6 +48,7 @@ import {
   isStandaloneIssueTracker,
   type IssueInvolvementFilter,
   type IssueTrackerApi,
+  type StandaloneIssueTrackerApi,
   type TrackerIssueDetail,
   type TrackerIssueLink,
 } from "@t3tools/source-control-core/server/IssueTracker";
