@@ -3,7 +3,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
-import { LinearIcon, VikunjaIcon, type Icon } from "~/components/Icons";
+import { JiraIcon, LinearIcon, VikunjaIcon, type Icon } from "~/components/Icons";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -15,6 +15,7 @@ export const IssueGlyph = { issue: CircleDotIcon } as const;
 const STANDALONE_TRACKERS: Partial<Record<string, { providerName: string; Icon: Icon }>> = {
   linear: { providerName: "Linear", Icon: LinearIcon },
   vikunja: { providerName: "Vikunja", Icon: VikunjaIcon },
+  jira: { providerName: "Jira", Icon: JiraIcon },
 };
 
 /** A git host's tracker wears the host's own icon and name; a standalone tracker wears its kind. */

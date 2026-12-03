@@ -185,7 +185,7 @@ export function LocalEnginesSection({
     } else {
       setNotice({
         tone: "error",
-        text: formatCommandError(result, gt("Failed to inspect local model engines.")),
+        text: formatCommandError(result, gt`Failed to inspect local model engines.`),
       });
     }
     setLoading(false);
@@ -202,7 +202,7 @@ export function LocalEnginesSection({
       } else {
         setNotice({
           tone: "error",
-          text: formatCommandError(result, gt("Failed to inspect local model engines.")),
+          text: formatCommandError(result, gt`Failed to inspect local model engines.`),
         });
       }
     });
@@ -241,7 +241,7 @@ export function LocalEnginesSection({
     } else {
       setNotice({
         tone: "error",
-        text: formatCommandError(result, gt("Failed to {action} {kind}.", { action, kind })),
+        text: formatCommandError(result, gt`Failed to ${{ action }} ${{ kind }}.`),
       });
     }
     setBusyKind(null);
@@ -257,7 +257,7 @@ export function LocalEnginesSection({
     } else {
       setNotice({
         tone: "error",
-        text: formatCommandError(result, gt("Failed to update {kind}.", { kind })),
+        text: formatCommandError(result, gt`Failed to update ${{ kind }}.`),
       });
     }
     setBusyKind(null);
@@ -282,7 +282,7 @@ export function LocalEnginesSection({
   return (
     <>
       <SettingsSection
-        title={gt("Local Model Engines")}
+        title={gt`Local Model Engines`}
         headerAction={
           <Button
             size="xs"
@@ -312,11 +312,9 @@ export function LocalEnginesSection({
         {sortedEngines.length === 0 ? (
           <SettingsRow
             title={
-              loading ? gt("Scanning local model engines...") : gt("No local engine data yet.")
+              loading ? gt`Scanning local model engines...` : gt`No local engine data yet.`
             }
-            description={gt(
-              "Click Refresh to detect Ollama, llama.cpp, MLX, LM Studio, vLLM, SGLang, and Omega on this environment.",
-            )}
+            description={gt`Click Refresh to detect Ollama, llama.cpp, MLX, LM Studio, vLLM, SGLang, and Omega on this environment.`}
           />
         ) : (
           sortedEngines.map((engine) => {
@@ -359,12 +357,12 @@ export function LocalEnginesSection({
                       <span className="font-mono text-2xs text-muted-foreground">
                         {engine.baseUrl}
                         {engine.activeModels.length > 0
-                          ? ` · ${gt("Active: {models}", { models: engine.activeModels.slice(0, 3).join(", ") })}`
+                          ? ` · ${gt`Active: ${{ models: engine.activeModels.slice(0, 3).join(", ") }}`}`
                           : engine.launchConfig.model
-                            ? ` · ${gt("Default model: {model}", { model: engine.launchConfig.model })}`
+                            ? ` · ${gt`Default model: ${{ model: engine.launchConfig.model }}`}`
                             : ""}
                         {engine.launchConfig.contextLength
-                          ? ` · ${gt("{size}K ctx", { size: Math.round(engine.launchConfig.contextLength / 1024) })}`
+                          ? ` · ${gt`${{ size: Math.round(engine.launchConfig.contextLength / 1024) }}K ctx`}`
                           : ""}
                       </span>
                     ) : engine.installHint ? (
@@ -390,7 +388,7 @@ export function LocalEnginesSection({
                               variant="outline"
                               disabled={busy}
                               onClick={() => void handleControl(engine.kind, "restart")}
-                              title={gt("Restart engine")}
+                              title={gt`Restart engine`}
                             >
                               <RotateCwIcon className="size-3" aria-hidden />
                               <T>Restart</T>
@@ -400,7 +398,7 @@ export function LocalEnginesSection({
                               variant="outline"
                               disabled={busy}
                               onClick={() => void handleControl(engine.kind, "stop")}
-                              title={gt("Stop engine")}
+                              title={gt`Stop engine`}
                             >
                               <SquareIcon className="size-3" aria-hidden />
                               <T>Stop</T>
@@ -412,7 +410,7 @@ export function LocalEnginesSection({
                             variant="default"
                             disabled={busy}
                             onClick={() => void handleControl(engine.kind, "start")}
-                            title={gt("Start engine")}
+                            title={gt`Start engine`}
                           >
                             <PlayIcon className="size-3" aria-hidden />
                             <T>Start</T>
@@ -447,7 +445,7 @@ export function LocalEnginesSection({
                           variant="ghost-muted"
                           disabled={busy}
                           onClick={() => void handleUpdate(engine.kind)}
-                          title={gt("Check & run engine update")}
+                          title={gt`Check & run engine update`}
                         >
                           <ArrowUpCircleIcon className="size-3" aria-hidden />
                           <T>Update</T>
@@ -459,7 +457,7 @@ export function LocalEnginesSection({
                           variant="ghost-muted"
                           disabled={busy}
                           onClick={() => void handleOpenLogs(engine)}
-                          title={gt("View engine logs")}
+                          title={gt`View engine logs`}
                         >
                           <TerminalIcon className="size-3" aria-hidden />
                           <T>Logs</T>
@@ -495,14 +493,12 @@ export function LocalEnginesSection({
                 replaceEngine(res.value.engine);
                 setNotice({
                   tone: "info",
-                  text: gt("Saved launch options for {engine}.", {
-                    engine: configEngine.displayName,
-                  }),
+                  text: gt`Saved launch options for ${{ engine: configEngine.displayName }}.`,
                 });
               } else {
                 setNotice({
                   tone: "error",
-                  text: formatCommandError(res, gt("Failed to save engine options.")),
+                  text: formatCommandError(res, gt`Failed to save engine options.`),
                 });
               }
             }
@@ -531,7 +527,7 @@ export function LocalEnginesSection({
             }
             const errMsg = formatCommandError(
               res,
-              gt("Failed to {action} {model}.", { action, model }),
+              gt`Failed to ${{ action }} ${{ model }}.`,
             );
             setNotice({ tone: "error", text: errMsg });
             return { ok: false, message: errMsg };
@@ -549,10 +545,7 @@ export function LocalEnginesSection({
               replaceEngine(res.value.engine);
               setNotice({
                 tone: "info",
-                text: gt("Set {model} as default launch model for {engine}.", {
-                  model,
-                  engine: modelsEngine.displayName,
-                }),
+                text: gt`Set ${{ model }} as default launch model for ${{ engine: modelsEngine.displayName }}.`,
               });
             }
           }}
@@ -576,7 +569,7 @@ export function LocalEnginesSection({
               <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-2xs leading-relaxed whitespace-pre-wrap">
                 {logsEngine.lines.length > 0
                   ? logsEngine.lines.join("\n")
-                  : gt("No log lines captured yet.")}
+                  : gt`No log lines captured yet.`}
               </pre>
             </DialogPanel>
             <DialogFooter>
@@ -710,7 +703,7 @@ function EngineOptionsDialog({
                   engine.kind === "mlx"
                     ? "mlx-community/Qwen3-32B-4bit"
                     : engine.kind === "llama-cpp"
-                      ? gt("/path/to/model.gguf or bartowski/Qwen3-32B-GGUF")
+                      ? gt`/path/to/model.gguf or bartowski/Qwen3-32B-GGUF`
                       : "qwen3:32b"
                 }
               />
@@ -740,7 +733,7 @@ function EngineOptionsDialog({
                 type="number"
                 value={contextLength}
                 onChange={(e) => setContextLength(e.target.value)}
-                placeholder={gt("e.g. 32768 or 131072")}
+                placeholder={gt`e.g. 32768 or 131072`}
               />
             </div>
 
@@ -803,7 +796,7 @@ function EngineOptionsDialog({
                 id="le-extra"
                 value={extraArgs}
                 onChange={(e) => setExtraArgs(e.target.value)}
-                placeholder={gt("e.g. --cache-reuse 256 --jinja")}
+                placeholder={gt`e.g. --cache-reuse 256 --jinja`}
               />
             </div>
 
@@ -920,8 +913,8 @@ function EngineModelsDialog({
                   onChange={(e) => setPullName(e.target.value)}
                   placeholder={
                     engine.kind === "ollama"
-                      ? gt("Pull model tag (e.g. qwen3:32b, llama3.3:latest)")
-                      : gt("Download model key")
+                      ? gt`Pull model tag (e.g. qwen3:32b, llama3.3:latest)`
+                      : gt`Download model key`
                   }
                   disabled={busyModel !== null}
                 />
@@ -1015,7 +1008,7 @@ function EngineModelsDialog({
                               variant="ghost-muted"
                               disabled={isBusy}
                               onClick={() => void runAction("delete", model.id)}
-                              title={gt("Delete model")}
+                              title={gt`Delete model`}
                             >
                               <Trash2Icon className="size-3" aria-hidden />
                             </Button>

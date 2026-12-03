@@ -77,6 +77,10 @@ export type SpawnExecutableResolver = (
   env: NodeJS.ProcessEnv,
 ) => string | undefined | Promise<string | undefined>;
 
+function isExplicitCommandPath(command: string, platform: NodeJS.Platform): boolean {
+  return command.includes("/") || (platform === "win32" && command.includes("\\"));
+}
+
 async function resolveSpawnExecutableWithNode(
   command: string,
   platform: NodeJS.Platform,
@@ -103,7 +107,7 @@ async function resolveSpawnExecutableWithNode(
     }
   };
 
-  if (command.includes("/") || command.includes("\\")) {
+  if (isExplicitCommandPath(command, platform)) {
     for (const candidate of candidates) {
       if (await isExecutable(candidate)) return candidate;
     }
@@ -221,6 +225,30 @@ export function mergePathEntries(
   }
 
   return merged.length > 0 ? merged.join(delimiter) : undefined;
+}
+
+function isDirectory(dirPath: string): boolean {
+  try {
+    return NodeFS.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Last resort when no PATH probe answers: a slow profile trips the login-shell
+// timeout, and `launchctl getenv PATH` is unset on recent macOS, which leaves a
+// Finder launch on the bare `/usr/bin:/bin:/usr/sbin:/sbin` PATH. Callers append
+// these after the inherited PATH so a caller-chosen nvm/mise/fnm binary still wins.
+export function listExistingPosixCliDirs(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): ReadonlyArray<string> {
+  const home = trimNonEmpty(env.HOME);
+  return [
+    platform === "darwin" ? "/opt/homebrew/bin" : "/home/linuxbrew/.linuxbrew/bin",
+    "/usr/local/bin",
+    ...(home ? [`${home}/.local/bin`] : []),
+  ].filter(isDirectory);
 }
 
 function envCaptureStart(name: string): string {
@@ -349,13 +377,13 @@ function extractEnvironmentValue(output: string, name: string): string | undefin
   if (startIndex === -1) return undefined;
 
   const valueStartIndex = startIndex + startMarker.length;
-  const endIndex = output.indexOf(endMarker, valueStartIndex);
-  if (endIndex === -1) return undefined;
+  // The end marker is only a framing line; the same text may appear inside the value.
+  const endLine = new RegExp(`\\r?\\n${endMarker}(?=\\r?\\n|$)`, "g");
+  endLine.lastIndex = valueStartIndex;
+  const endMatch = endLine.exec(output);
+  if (endMatch === null) return undefined;
 
-  const value = output
-    .slice(valueStartIndex, endIndex)
-    .replace(/^\r?\n/, "")
-    .replace(/\r?\n$/, "");
+  const value = output.slice(valueStartIndex, endMatch.index).replace(/^\r?\n/, "");
 
   return value.length > 0 ? value : undefined;
 }
@@ -883,7 +911,7 @@ const resolveCommandPathForPlatform = Effect.fn("shell.resolveCommandPathForPlat
     path.extname,
   );
 
-  if (command.includes("/") || command.includes("\\")) {
+  if (isExplicitCommandPath(command, platform)) {
     for (const candidate of commandCandidates) {
       if (yield* isExecutableFile(candidate, platform, windowsPathExtensions)) {
         return candidate;
@@ -924,10 +952,7 @@ const resolveCommandPathForPlatform = Effect.fn("shell.resolveCommandPathForPlat
   return resolvedPath;
 });
 
-export const resolveCommandPath = Effect.fn("shell.resolveCommandPath")(function* (
-  command: string,
-  options: CommandAvailabilityOptions = {},
-) {
+export const resolveCommandPath = Effect.fn("shell.resolveCommandPath")(function* (command: string, options: CommandAvailabilityOptions = {}) {
   return yield* resolveCommandPathForPlatform(command, {
     env: options.env ?? (yield* HostProcess.Environment),
     platform: yield* HostProcess.Platform,
@@ -1193,7 +1218,7 @@ export const resolveSpawnCommand = Effect.fnUntraced(function* (
   }
   // Cache successful PATH lookups. Explicit paths and misses stay uncached so
   // newly installed executables are discoverable immediately.
-  const explicitPath = command.includes("/") || command.includes("\\");
+  const explicitPath = isExplicitCommandPath(command, platform);
   const cache = yield* CommandResolutionCache;
   const cacheKey = [
     "spawn",

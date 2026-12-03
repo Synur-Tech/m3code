@@ -28,8 +28,12 @@ describe("IssueTrackerConnections", () => {
     let random = 0;
     const tracker = {
       kind: LINEAR,
-      standalone: { tracker: LINEAR, host: "linear.app" },
-      probeCredential: (token: string) =>
+      standalone: {
+        tracker: LINEAR,
+        host: "linear.app",
+        credential: { label: "API key", helpUrl: null },
+      },
+      probeCredential: ({ token }: { readonly token: string }) =>
         token === "bad"
           ? Effect.fail(
               new IssueTrackerError({
@@ -157,7 +161,7 @@ describe("IssueTrackerConnections", () => {
         baseUrlPlaceholder: "https://vikunja.example.com",
         credential: { label: "API token", helpUrl: null },
       },
-      probeCredential: (token: string, baseUrl?: string) => {
+      probeCredential: ({ token }: { readonly token: string }, baseUrl?: string) => {
         if (!baseUrl) {
           return Effect.fail(
             new IssueTrackerError({

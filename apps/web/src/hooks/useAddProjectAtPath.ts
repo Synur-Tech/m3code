@@ -12,15 +12,19 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
+import type { DraftId } from "../composerDraftStore";
+
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
+import { moveDraftToProject } from "../lib/moveDraftToProject";
 import { newProjectId } from "../lib/utils";
-import { useProjects, useVisibleThreadShells } from "../state/entities";
+import { useProjects, useVisibleThreadShells, waitForProject } from "../state/entities";
 import { useEnvironments } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { readEnvironmentScope } from "../state/session";
@@ -36,6 +40,8 @@ export interface AddProjectAtPathInput {
   readonly rawCwd: string;
   readonly platform: string;
   readonly currentProjectCwd: string | null;
+  /** A draft whose project picker started this; the draft moves to the added project. */
+  readonly draftId?: DraftId | null;
 }
 
 export type AddProjectPathResolution =
@@ -50,13 +56,13 @@ export function resolveAddProjectPath(
   if (isUnsupportedWindowsProjectPath(trimmed, input.platform)) {
     return {
       kind: "invalid",
-      message: m(msg("Windows-style paths are only supported on Windows.")),
+      message: m(msg`Windows-style paths are only supported on Windows.`),
     };
   }
   if (isExplicitRelativeProjectPath(trimmed) && !input.currentProjectCwd) {
-    return { kind: "invalid", message: m(msg("Relative paths require an active project.")) };
+    return { kind: "invalid", message: m(msg`Relative paths require an active project.`) };
   }
-  const cwd = resolveProjectPathForDispatch(input.rawCwd, input.currentProjectCwd);
+  const cwd = resolveProjectPathForDispatch(input.rawCwd, input.currentProjectCwd, input.platform);
   return cwd.length === 0 ? { kind: "empty" } : { kind: "path", cwd };
 }
 
@@ -65,7 +71,7 @@ function toastError(title: string, description: string) {
 }
 
 function errorDescription(error: unknown) {
-  return error instanceof Error ? error.message : m(msg("An error occurred."));
+  return error instanceof Error ? error.message : m(msg`An error occurred.`);
 }
 
 /**
@@ -84,23 +90,32 @@ export function useAddProjectAtPath() {
     label: "project unarchive",
   });
 
+  const moveDraftToAddedProject = async (
+    draftId: DraftId | null | undefined,
+    project: EnvironmentProject,
+  ): Promise<boolean> => {
+    if (!draftId || !moveDraftToProject(draftId, project)) return false;
+    await navigate({ to: "/draft/$draftId", params: { draftId } });
+    return true;
+  };
+
   return async (input: AddProjectAtPathInput): Promise<boolean> => {
     const environment = environments.find(
       (candidate) => candidate.environmentId === input.environmentId,
     );
     if (!canCreateProjectInEnvironment(environment?.connection.phase)) {
       toastError(
-        m(msg("Environment unavailable")),
+        m(msg`Environment unavailable`),
         environment
-          ? m(msg("{environment} is not connected.", { environment: environment.label }))
-          : m(msg("The selected environment is not connected.")),
+          ? m(msg`${{ environment: environment.label }} is not connected.`)
+          : m(msg`The selected environment is not connected.`),
       );
       return false;
     }
 
     const resolution = resolveAddProjectPath(input);
     if (resolution.kind === "invalid") {
-      toastError(m(msg("Failed to add project")), resolution.message);
+      toastError(m(msg`Failed to add project`), resolution.message);
       return false;
     }
     if (resolution.kind === "empty") return false;
@@ -116,8 +131,9 @@ export function useAddProjectAtPath() {
         void updateProject({
           environmentId: existing.environmentId,
           input: { projectId: existing.id, archived: false },
-        }).then((result) => reportProjectFailure(m(msg("Failed to unarchive project")), result));
+        }).then((result) => reportProjectFailure(m(msg`Failed to unarchive project`), result));
       }
+      if (await moveDraftToAddedProject(input.draftId, existing)) return true;
       const latestThread = getLatestThreadForProject(
         threads.filter((thread) => thread.environmentId === existing.environmentId),
         existing.id,
@@ -137,7 +153,7 @@ export function useAddProjectAtPath() {
       );
       if (navigationResult._tag === "Failure") {
         toastError(
-          m(msg("Failed to open project")),
+          m(msg`Failed to open project`),
           errorDescription(squashAtomCommandFailure(navigationResult)),
         );
         return false;
@@ -146,7 +162,7 @@ export function useAddProjectAtPath() {
     }
 
     if (!readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)) {
-      toastError(m(msg("Cannot add project")), m(msg("This connection cannot add projects.")));
+      toastError(m(msg`Cannot add project`), m(msg`This connection cannot add projects.`));
       return false;
     }
     const projectId = newProjectId();
@@ -163,19 +179,26 @@ export function useAddProjectAtPath() {
     if (createResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(createResult)) {
         toastError(
-          m(msg("Failed to add project")),
+          m(msg`Failed to add project`),
           errorDescription(squashAtomCommandFailure(createResult)),
         );
       }
       return false;
     }
 
-    const navigationResult = await settlePromise(() =>
-      handleNewThread(scopeProjectRef(input.environmentId, projectId)),
-    );
+    const projectRef = scopeProjectRef(input.environmentId, projectId);
+    if (input.draftId) {
+      // Project defaults read the synced record, but a lagging shell must not strand the draft.
+      const added = (await waitForProject(projectRef, 3_000).catch(() => null)) ?? {
+        ...createResult.value,
+        environmentId: input.environmentId,
+      };
+      if (await moveDraftToAddedProject(input.draftId, added)) return true;
+    }
+    const navigationResult = await settlePromise(() => handleNewThread(projectRef));
     if (navigationResult._tag === "Failure") {
       toastError(
-        m(msg("Failed to add project")),
+        m(msg`Failed to add project`),
         errorDescription(squashAtomCommandFailure(navigationResult)),
       );
       return false;

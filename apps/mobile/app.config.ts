@@ -130,6 +130,11 @@ const themeFonts = {
   jetBrainsBold: "@expo-google-fonts/jetbrains-mono/700Bold/JetBrainsMono_700Bold.ttf",
 } as const;
 
+const mesloFonts = {
+  regular: "./assets/fonts/MesloLGS-NF-Regular.ttf",
+  bold: "./assets/fonts/MesloLGS-NF-Bold.ttf",
+} as const;
+
 const themeAndroidFonts = [
   {
     fontFamily: "Inter-Regular",
@@ -157,14 +162,25 @@ const themeAndroidFonts = [
     fontDefinitions: [{ path: themeFonts.sairaMedium, weight: 500 }],
   },
   {
+    // One family for both weights, as with Meslo, so a mono font preference picks bold by fontWeight.
     fontFamily: "JetBrainsMono-Regular",
-    fontDefinitions: [{ path: themeFonts.jetBrainsRegular, weight: 400 }],
+    fontDefinitions: [
+      { path: themeFonts.jetBrainsRegular, weight: 400 },
+      { path: themeFonts.jetBrainsBold, weight: 700 },
+    ],
   },
   {
     fontFamily: "JetBrainsMono-Bold",
     fontDefinitions: [
       { path: themeFonts.jetBrainsBold, weight: 400 },
       { path: themeFonts.jetBrainsBold, weight: 700 },
+    ],
+  },
+  {
+    fontFamily: "MesloLGS-NF-Regular",
+    fontDefinitions: [
+      { path: mesloFonts.regular, weight: 400 },
+      { path: mesloFonts.bold, weight: 700 },
     ],
   },
 ];
@@ -222,6 +238,8 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
         android: {
           minWidth: 250,
           minHeight: 180,
+          minResizeWidth: 180,
+          minResizeHeight: 130,
           targetCellWidth: 4,
           targetCellHeight: 3,
           resizeMode: "both",
@@ -381,6 +399,8 @@ const config: ExpoConfig = {
             themeFonts.sairaMedium,
             themeFonts.jetBrainsRegular,
             themeFonts.jetBrainsBold,
+            mesloFonts.regular,
+            mesloFonts.bold,
           ],
         },
         android: {

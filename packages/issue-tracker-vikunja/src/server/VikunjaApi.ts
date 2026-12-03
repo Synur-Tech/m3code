@@ -286,11 +286,11 @@ export const make = Effect.gen(function* () {
       }
       return { token: override.token, baseUrl: normalized };
     }
-    const [storedToken, baseUrl] = yield* Effect.all([
+    const [storedCredential, baseUrl] = yield* Effect.all([
       host.credentials.get(KIND),
       resolveBaseUrl(),
     ]);
-    if (Option.isNone(storedToken)) {
+    if (Option.isNone(storedCredential)) {
       return yield* fail(operation, "unauthenticated", "Vikunja is not connected on this server.");
     }
     if (baseUrl === null) {
@@ -300,7 +300,7 @@ export const make = Effect.gen(function* () {
         "Vikunja has no server URL configured on this server.",
       );
     }
-    return { token: storedToken.value, baseUrl };
+    return { token: storedCredential.value.token, baseUrl };
   });
 
   const requestJson = Effect.fn("VikunjaApi.requestJson")(function* <A>(input: {

@@ -89,12 +89,10 @@ export function UninstallSettingsSection() {
 
   return (
     <>
-      <SettingsSection id="danger" title={gt("Danger")}>
+      <SettingsSection id="danger" title={gt`Danger`}>
         <SettingsRow
           {...setting("uninstall-app")}
-          description={gt(
-            "Permanently remove M3 Code, its background service, CLI command, databases, settings, caches, and local data from this computer.",
-          )}
+          description={gt`Permanently remove M3 Code, its background service, CLI command, databases, settings, caches, and local data from this computer.`}
           control={
             <Button size="sm" variant="destructive-outline" onClick={openDialog}>
               <Trash2Icon />
@@ -137,10 +135,10 @@ export function UninstallSettingsSection() {
                     </p>
                     <ul className="max-h-44 overflow-y-auto rounded-lg border bg-muted/40 p-2.5 font-mono text-2xs leading-relaxed text-foreground">
                       {plan.hasBackgroundService ? (
-                        <li>{gt("Background service (stopped and unregistered)")}</li>
+                        <li>{gt`Background service (stopped and unregistered)`}</li>
                       ) : null}
                       {plan.cliCommandPath ? (
-                        <li>{gt("CLI command: {path}", { path: plan.cliCommandPath })}</li>
+                        <li>{gt`CLI command: ${{ path: plan.cliCommandPath }}`}</li>
                       ) : null}
                       {plan.paths.map((targetPath) => (
                         <li key={targetPath} className="break-all">
@@ -163,7 +161,7 @@ export function UninstallSettingsSection() {
                     htmlFor="uninstall-confirmation-input"
                     className="font-medium text-foreground text-xs"
                   >
-                    {gt("Type {phrase} to confirm:", { phrase: CONFIRMATION_PHRASE })}
+                    {gt`Type ${{ phrase: CONFIRMATION_PHRASE }} to confirm:`}
                   </label>
                   <Input
                     id="uninstall-confirmation-input"

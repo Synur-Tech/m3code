@@ -104,10 +104,8 @@ export function InferenceServerDialog({
         <DialogHeader>
           <DialogTitle>
             {existing
-              ? gt("Edit {serverName}", {
-                  serverName: inferenceServerDisplayName(existing.id, existing.config),
-                })
-              : gt("Add an inference server")}
+              ? gt`Edit ${{ serverName: inferenceServerDisplayName(existing.id, existing.config) }}`
+              : gt`Add an inference server`}
           </DialogTitle>
           <DialogDescription>
             <T>
@@ -150,7 +148,7 @@ export function InferenceServerDialog({
               </Label>
               <Input
                 id="inference-server-name"
-                placeholder={gt("Defaults to the host name")}
+                placeholder={gt`Defaults to the host name`}
                 value={draft.name}
                 onChange={(event) => update({ name: event.target.value })}
                 maxLength={64}
@@ -167,7 +165,7 @@ export function InferenceServerDialog({
               </Label>
               <SecretSourceInput
                 id="inference-server-key"
-                aria-label={gt("API key")}
+                aria-label={gt`API key`}
                 value={draft.apiKey}
                 sources={secretSources}
                 onChange={(event) => update({ apiKey: event.target.value })}
@@ -182,7 +180,7 @@ export function InferenceServerDialog({
               <Input
                 id="inference-server-concurrency"
                 inputMode="numeric"
-                placeholder={gt("Server default")}
+                placeholder={gt`Server default`}
                 value={draft.maxConcurrency}
                 onChange={(event) => update({ maxConcurrency: event.target.value })}
                 aria-invalid={shown.maxConcurrency !== undefined}
@@ -214,14 +212,14 @@ export function InferenceServerDialog({
                   >
                     <SelectValue>
                       {draft.fallbackServerId === ""
-                        ? gt("None", { $context: "no fallback server selected" })
+                        ? gt({ context: "no fallback server selected" })`None`
                         : (fallbackOptions.find((option) => option.id === draft.fallbackServerId)
                             ?.name ?? draft.fallbackServerId)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     <SelectItem value="">
-                      {gt("None", { $context: "no fallback server selected" })}
+                      {gt({ context: "no fallback server selected" })`None`}
                     </SelectItem>
                     {fallbackOptions.map((option) => (
                       <SelectItem key={option.id} value={option.id}>
@@ -250,7 +248,7 @@ export function InferenceServerDialog({
             form="inference-server-form"
             disabled={!keyValid || (submitted && Result.isFailure(result))}
           >
-            {existing ? gt("Save changes") : gt("Add server")}
+            {existing ? gt`Save changes` : gt`Add server`}
           </Button>
         </DialogFooter>
       </DialogPopup>

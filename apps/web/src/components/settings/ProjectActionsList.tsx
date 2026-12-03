@@ -53,7 +53,7 @@ export function ProjectActionsList({
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("Edit {name}", { name: script.name })}
+                aria-label={gt`Edit ${{ name: script.name }}`}
                 disabled={disabled}
                 onClick={() => onEdit(script)}
               >

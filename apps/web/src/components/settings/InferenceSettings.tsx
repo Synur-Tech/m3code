@@ -110,15 +110,11 @@ export function InferenceSettingsPanel({
       {environment?.connection.phase === "connected" && lacksInference ? (
         <SettingsSection {...searchableSetting("inference-servers")}>
           <SettingsRow
-            title={gt("{environmentLabel} runs a M3 Code server without inference servers.", {
-              environmentLabel: environment.label,
-            })}
+            title={gt`${{ environmentLabel: environment.label }} runs a M3 Code server without inference servers.`}
             description={
               environment.entry.target._tag === "SshConnectionTarget"
-                ? gt(
-                    "Restart this app to install its own server there. It updates SSH machines each time it connects.",
-                  )
-                : gt("Install this app's server on that machine to use model servers there.")
+                ? gt`Restart this app to install its own server there. It updates SSH machines each time it connects.`
+                : gt`Install this app's server on that machine to use model servers there.`
             }
           />
         </SettingsSection>
@@ -134,8 +130,8 @@ export function InferenceSettingsPanel({
       ) : (
         <SettingsSection {...searchableSetting("inference-servers")}>
           <SettingsRow
-            title={gt("No environment connected.")}
-            description={gt("Connect an environment to register the model servers it can reach.")}
+            title={gt`No environment connected.`}
+            description={gt`Connect an environment to register the model servers it can reach.`}
           />
         </SettingsSection>
       )}
@@ -257,7 +253,7 @@ function EnvironmentInferenceServers({
                 onClick={() => void refreshAll()}
               >
                 <RefreshIcon refreshing={refreshing} />
-                {refreshing ? gt("Checking") : gt("Refresh")}
+                {refreshing ? gt`Checking` : gt`Refresh`}
               </Button>
             ) : null}
             {!readOnly && canDiscover ? (
@@ -282,7 +278,7 @@ function EnvironmentInferenceServers({
         ) : null}
         {entries.length === 0 ? (
           <SettingsRow
-            title={gt("No model servers yet.")}
+            title={gt`No model servers yet.`}
             description={m(EMPTY_STATE)}
             control={
               !readOnly && canDiscover ? (
@@ -333,10 +329,8 @@ function EnvironmentInferenceServers({
                       baseUrl: offer.baseUrl,
                     },
                     note: offer.needsKey
-                      ? gt("Copied from {originLabel}; enter its API key again.", {
-                          originLabel: origin.label,
-                        })
-                      : gt("Copied from {originLabel}.", { originLabel: origin.label }),
+                      ? gt`Copied from ${{ originLabel: origin.label }}; enter its API key again.`
+                      : gt`Copied from ${{ originLabel: origin.label }}.`,
                   })
                 }
               />
@@ -411,14 +405,8 @@ function InferenceServerOffersFrom({
   return offers.map((offer) => (
     <SettingsRow
       key={offer.id}
-      title={gt("{serverName} on {originLabel}", {
-        serverName: offer.name,
-        originLabel: origin.label,
-      })}
-      description={gt("Use it from {targetLabel} at {baseUrl}.", {
-        targetLabel,
-        baseUrl: offer.baseUrl,
-      })}
+      title={gt`${{ serverName: offer.name }} on ${{ originLabel: origin.label }}`}
+      description={gt`Use it from ${{ targetLabel }} at ${{ baseUrl: offer.baseUrl }}.`}
       control={
         <Button size="xs" variant="outline" onClick={() => onAdd(offer)}>
           <PlusIcon className="size-3" aria-hidden />
@@ -546,7 +534,7 @@ function InferenceServerRow({
               ) : null}
             </div>
           ) : (
-            gt("Not checked yet.")
+            gt`Not checked yet.`
           )
         ) : null
       }
@@ -556,7 +544,7 @@ function InferenceServerRow({
             <Switch
               checked={config.enabled}
               onCheckedChange={(checked) => onEnabledChange(Boolean(checked))}
-              aria-label={gt("Use {name}", { name })}
+              aria-label={gt`Use ${{ name }}`}
             />
             <Button size="xs" variant="ghost" onClick={onEdit}>
               <T>Edit</T>
@@ -607,16 +595,16 @@ function InferenceModelImages({
   };
   return (
     <>
-      {image ? ` · ${image.supported ? gt("Reads images") : gt("Text only")}` : null}
+      {image ? ` · ${image.supported ? gt`Reads images` : gt`Text only`}` : null}
       {canCheck && (image === undefined || stale) ? (
         <>
           {" "}
           <Button size="xs" variant="ghost" disabled={checking} onClick={() => void runCheck()}>
             {checking
-              ? gt("Checking images")
+              ? gt`Checking images`
               : image
-                ? gt("Check images again")
-                : gt("Check images")}
+                ? gt`Check images again`
+                : gt`Check images`}
           </Button>
         </>
       ) : null}

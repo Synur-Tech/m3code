@@ -208,9 +208,9 @@ export function resolvePiSessionsDir(
   path: Path.Path,
   defaultAgentDirSegments: readonly [string, ...string[]] = [".pi", "agent"],
 ): string {
-  const sessionDir = environment.PI_CODING_AGENT_SESSION_DIR?.trim();
+  const sessionDir = environment.PI_CODING_AGENT_SESSION_DIR;
   if (sessionDir) return path.resolve(expandHomePath(sessionDir, home));
-  const agentDir = environment.PI_CODING_AGENT_DIR?.trim();
+  const agentDir = environment.PI_CODING_AGENT_DIR;
   return path.resolve(
     agentDir ? expandHomePath(agentDir, home) : path.join(home, ...defaultAgentDirSegments),
     "sessions",

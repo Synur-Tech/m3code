@@ -13,9 +13,12 @@ import * as SourceControlHost from "@t3tools/source-control-core/server/SourceCo
 import * as ForgejoCli from "./ForgejoCli.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import {
+  combinedAuthOutput,
+  firstSafeAuthLine,
   isMissingExecutable,
   providerAuth,
   probeSourceControlProvider,
+  type SourceControlAuthProbeInput,
   type SourceControlCliDiscoverySpec,
   type SourceControlManagedCliDiscoverySpec,
 } from "@t3tools/source-control-core/server/discovery";
@@ -28,35 +31,63 @@ import * as ForgejoChangeRequestTemplate from "./forgejoChangeRequestTemplate.ts
 
 const isForgejoCliError = Schema.is(ForgejoCli.ForgejoCliError);
 
+/**
+ * What Settings says about gt. With `defaultHost`, it names the account a repository published
+ * without a server goes to; without it, any signed-in account.
+ */
+function gtAuth(input: SourceControlAuthProbeInput, defaultHost?: string) {
+  const accounts = ForgejoCli.parseGtAccounts(input.stdout);
+  if (!accounts)
+    return providerAuth({
+      status: "unknown",
+      detail: firstSafeAuthLine(combinedAuthOutput(input)) ?? "Could not read gt's accounts.",
+    });
+  const chosen =
+    defaultHost === undefined
+      ? undefined
+      : ForgejoCli.defaultGtLogin(ForgejoCli.parseForgejoLogins(input.stdout), defaultHost);
+  if (defaultHost !== undefined && !chosen && accounts.length > 0)
+    return providerAuth({ status: "unknown", detail: ForgejoCli.NO_DEFAULT_GT_SERVER });
+  const account = chosen
+    ? accounts.find((entry) => entry.host === chosen.url && entry.user === chosen.user)
+    : (accounts.find((entry) => entry.active && entry.verified) ??
+      accounts.find((entry) => entry.active) ??
+      accounts[0]);
+  return account
+    ? providerAuth({
+        status: account.verified
+          ? "authenticated"
+          : // gt prints this for a server that did not answer, never for a rejected token.
+            account.error?.startsWith("cannot reach")
+            ? "unknown"
+            : "unauthenticated",
+        account: account.user,
+        host: ForgejoCli.parseForgejoRemote(account.host)?.host,
+        detail: account.error ?? undefined,
+      })
+    : providerAuth({
+        status: "unauthenticated",
+        detail: "Run `gt auth login` to authenticate a Forgejo or Gitea server.",
+      });
+}
+
 export const discovery = {
   type: "cli",
   kind: SourceControlProviderKind.make("forgejo"),
   label: "Forgejo / Gitea",
   executable: "gt",
-  versionArgs: ["--version"],
+  // Graphite's CLI is also `gt`; it answers `--version` but rejects the `version` command.
+  versionArgs: ["version"],
+  rejectedVersionMeansMissing: true,
   authArgs: [
     "auth",
     "status",
     "--verify",
     "--json",
-    "host,user,active,credential_available,verified,error",
+    `${ForgejoCli.GT_ACCOUNT_FIELDS},verified,error`,
   ],
-  remoteRefinementArgs: () => ["auth", "status", "--json", "host,user,active,credential_available"],
-  parseAuth: (input) => {
-    const logins = ForgejoCli.parseForgejoLogins(input.stdout);
-    const login = logins.find((entry) => entry.default) ?? logins[0];
-    return login
-      ? providerAuth({
-          status: login.valid ? "authenticated" : "unauthenticated",
-          account: login.user,
-          host: ForgejoCli.parseForgejoRemote(login.url)?.host,
-          ...(login.valid || !login.error ? {} : { detail: login.error }),
-        })
-      : providerAuth({
-          status: "unauthenticated",
-          detail: "Run `gt auth login` to authenticate a Forgejo or Gitea server.",
-        });
-  },
+  remoteRefinementArgs: () => ["auth", "status", "--json", ForgejoCli.GT_ACCOUNT_FIELDS],
+  parseAuth: (input) => gtAuth(input),
   refineUnknownRemote: (input) => {
     const remote = ForgejoCli.parseForgejoRemote(input.context.remoteUrl);
     const login =
@@ -75,7 +106,7 @@ export const discovery = {
       : null;
   },
   installHint:
-    "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` from https://gitea.com/gitea/cli and run `gt auth login` for each Forgejo or Gitea server.",
+    "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server.",
 } satisfies SourceControlCliDiscoverySpec;
 
 export const makeDiscovery = Effect.gen(function* () {
@@ -108,7 +139,7 @@ export const makeDiscovery = Effect.gen(function* () {
       const remote = ForgejoCli.parseForgejoRemote(remoteUrl);
       const login =
         (remote && ForgejoCli.matchForgejoLogin(logins, remote)) ||
-        logins.find((entry) => entry.default) ||
+        logins.find((entry) => entry.default === "true") ||
         logins[0];
       const fj = yield* probeSourceControlProvider({
         // fj reads the cwd repository even with --host and fails on an unborn branch.
@@ -118,6 +149,7 @@ export const makeDiscovery = Effect.gen(function* () {
           ...discovery,
           executable: "fj",
           versionArgs: ["version"],
+          rejectedVersionMeansMissing: false,
           authArgs: login ? ["--host", login.url, "whoami"] : ["auth", "list"],
           parseAuth: (result) =>
             Result.isFailure(credentials)
@@ -165,11 +197,43 @@ export const makeDiscovery = Effect.gen(function* () {
         }
         return fj;
       }
-      const gt = yield* probeSourceControlProvider({ cwd, process, spec: discovery });
+      let accounts: SourceControlAuthProbeInput | undefined;
+      const gt = yield* probeSourceControlProvider({
+        cwd,
+        process,
+        spec: {
+          ...discovery,
+          parseAuth: (input) => {
+            accounts = input;
+            return gtAuth(input);
+          },
+        },
+      });
       // Discovery keeps the install hint only for an absent executable; a slow or broken fj
       // explains itself better than gt's install advice.
       const fjAbsent = fj.status === "missing" && fj.installHint === discovery.installHint;
-      return gt.status === "available" || fjAbsent ? gt : fj;
+      if (gt.status !== "available") return fjAbsent ? gt : fj;
+      const servers = new Set(
+        ForgejoCli.parseForgejoLogins(accounts?.stdout ?? "").map((login) => login.url),
+      );
+      if (!accounts || servers.size < 2) return gt;
+      // With several servers signed in, Settings names the one a repository published without
+      // a server goes to. gt is asked only now, after its version probe answered.
+      const defaultHost = yield* process
+        .run({
+          operation: "source-control.discovery.default-host",
+          command: "gt",
+          args: ["config", "get", "default_host"],
+          cwd,
+          allowNonZeroExit: true,
+          timeoutMs: 5_000,
+          maxOutputBytes: 8_000,
+        })
+        .pipe(
+          Effect.map((result) => (Number(result.exitCode) === 0 ? result.stdout.trim() : "")),
+          Effect.orElseSucceed(() => ""),
+        );
+      return { ...gt, auth: gtAuth(accounts, defaultHost) };
     }),
     refineUnknownRemote: Effect.fn("ForgejoSourceControlProvider.refineUnknownRemote")(
       function* (input: {
@@ -186,7 +250,9 @@ export const makeDiscovery = Effect.gen(function* () {
             remoteUrl: input.context.remoteUrl,
           }).pipe(
             Effect.catchIf(
-              (error) => isMissingExecutable(error.cause),
+              // An absent CLI holds no login, and neither does another program named gt. Any
+              // other failure leaves the remote unknown.
+              (error) => isMissingExecutable(error.cause) || error.reason === "wrong-cli",
               () => Effect.succeed([]),
             ),
             Effect.result,
@@ -560,7 +626,7 @@ export const make = Effect.gen(function* () {
             {
               ...input,
               path:
-                owner === user.login
+                owner?.toLowerCase() === user.login.toLowerCase()
                   ? "user/repos"
                   : `orgs/${encodeURIComponent(owner ?? "")}/repos`,
               method: "POST",
@@ -628,12 +694,10 @@ export const make = Effect.gen(function* () {
             args: [
               "pr",
               "checkout",
-              "--host",
-              repo.baseUrl,
-              ...(repo.user ? ["--user", repo.user] : []),
+              String(pull.number),
+              ...ForgejoCli.gtAccountArgs(repo),
               "--repo",
               repo.repository,
-              String(pull.number),
             ],
           });
         if (input.force) {
@@ -645,7 +709,7 @@ export const make = Effect.gen(function* () {
               detail: "Forgejo reported a pull request head that is not a commit.",
               reason: "invalid-response",
             });
-          // Ensure an existing PR branch moves to the head commit without discarding dirty files.
+          // gt leaves PR branches stale; `--keep` updates them without discarding dirty files.
           yield* process.run({
             operation: "ForgejoSourceControlProvider.checkoutChangeRequest",
             command: "git",

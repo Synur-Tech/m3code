@@ -1,7 +1,6 @@
 import { Platform, useWindowDimensions } from "react-native";
 
 import { resolveComposerTextRole, resolveScaledTextRole } from "../../../lib/appearancePreferences";
-import { resolveFontFamilies } from "../../../lib/fontFamilies";
 import { MOBILE_TYPOGRAPHY } from "../../../lib/typography";
 import { useAppearancePreferences } from "./AppearancePreferencesProvider";
 
@@ -13,10 +12,10 @@ export interface ScaledTextRole {
 
 /** Avoid CSS-variable subscriptions so palette-only setTheme calls remain native-only. */
 export function useScaledTextRole(role: keyof typeof MOBILE_TYPOGRAPHY): ScaledTextRole {
-  const { appearance } = useAppearancePreferences();
+  const { appearance, fontFamilies } = useAppearancePreferences();
   return {
     ...resolveScaledTextRole(role, appearance.baseFontSize),
-    fontFamily: resolveFontFamilies(appearance.useMonospaceFont, Platform.OS).regular,
+    fontFamily: fontFamilies.regular,
   };
 }
 

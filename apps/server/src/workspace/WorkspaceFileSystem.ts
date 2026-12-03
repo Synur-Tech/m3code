@@ -39,6 +39,16 @@ const isGitMetadataName = (segment: string) => {
   return name === ".GIT" || name === "GIT~1";
 };
 
+// Windows' native realpath fails with UNKNOWN on some FUSE drives (rclone over WinFsp)
+// whose files open fine; Node's JS realpath walks the path with lstat and resolves them.
+const realpathWithFallback = (target: string) =>
+  NodeFSP.realpath(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") throw error;
+    return new Promise<string>((resolve, reject) =>
+      NodeFS.realpath(target, (cause, resolved) => (cause ? reject(cause) : resolve(resolved))),
+    );
+  });
+
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
   "WorkspaceFileSystemOperationError",
   {
@@ -267,8 +277,10 @@ export const make = Effect.gen(function* () {
   };
 
   /**
-   * Reads stay inside a known workspace unless `allowOutOfWorkspaceFileReads` is enabled.
-   * Network paths always require containment within `cwd` to prevent Windows NTLM credential leaks.
+   * Reads stay inside a known workspace unless `allowOutOfWorkspaceFileReads` is enabled; with it,
+   * a workspace-relative path may follow a link out of the root (read-only) and an absolute or
+   * `~/` path reads a host file in place. A network path must stay inside the root, since Windows
+   * signs in to its host with the user's NTLM credentials.
    */
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
     input: ProjectReadFileInput,
@@ -314,7 +326,7 @@ export const make = Effect.gen(function* () {
           yield* assertKnownWorkspaceForRead(path.resolve(input.cwd));
         } else {
           const realWorkspaceRoot = yield* Effect.tryPromise({
-            try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+            try: () => realpathWithFallback(path.resolve(input.cwd)),
             catch: (cause) =>
               new WorkspaceFileSystemOperationError({
                 workspaceRoot: input.cwd,
@@ -354,7 +366,7 @@ export const make = Effect.gen(function* () {
             });
           }
           const realTargetPath = yield* Effect.tryPromise({
-            try: () => NodeFSP.realpath(absolutePath),
+            try: () => realpathWithFallback(absolutePath),
             catch: (cause) =>
               new WorkspaceFileSystemOperationError({
                 workspaceRoot: input.cwd,
@@ -378,11 +390,11 @@ export const make = Effect.gen(function* () {
               relativePath: input.relativePath,
             });
           }
-          return { relativePath: requestedPath, realTargetPath };
+          return { relativePath: requestedPath, realTargetPath, outsideRoot: false };
         }
       }
       const realTargetPath = yield* Effect.tryPromise({
-        try: () => NodeFSP.realpath(absolutePath),
+        try: () => realpathWithFallback(absolutePath),
         catch: (cause) =>
           new WorkspaceFileSystemOperationError({
             workspaceRoot: input.cwd,
@@ -402,7 +414,7 @@ export const make = Effect.gen(function* () {
       if (!allowOutOfWorkspaceReads && realTargetPath !== null) {
         yield* assertKnownWorkspaceForRead(realTargetPath);
       }
-      return { relativePath: requestedPath, realTargetPath };
+      return { relativePath: requestedPath, realTargetPath, outsideRoot: false };
     }
 
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
@@ -411,7 +423,7 @@ export const make = Effect.gen(function* () {
     });
 
     const realWorkspaceRoot = yield* Effect.tryPromise({
-      try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+      try: () => realpathWithFallback(path.resolve(input.cwd)),
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
@@ -430,7 +442,7 @@ export const make = Effect.gen(function* () {
       ),
     );
     if (realWorkspaceRoot === null) {
-      return { relativePath: target.relativePath, realTargetPath: null };
+      return { relativePath: target.relativePath, realTargetPath: null, outsideRoot: false };
     }
     if (!allowOutOfWorkspaceReads) {
       yield* assertKnownWorkspaceForRead(realWorkspaceRoot);
@@ -442,7 +454,7 @@ export const make = Effect.gen(function* () {
           try {
             return {
               realTargetPath: path.join(
-                await NodeFSP.realpath(candidate),
+                await realpathWithFallback(candidate),
                 path.relative(candidate, target.absolutePath),
               ),
               exists: candidate === target.absolutePath,
@@ -475,7 +487,9 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
-    if (!isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath)) {
+    // A link out of the workspace reads like an absolute path would; writes still refuse it.
+    const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
+    if (outsideRoot && (!allowOutOfWorkspaceReads || isNetworkPath(resolved.realTargetPath))) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -486,6 +500,7 @@ export const make = Effect.gen(function* () {
     return {
       relativePath: target.relativePath,
       realTargetPath: resolved.exists ? resolved.realTargetPath : null,
+      outsideRoot,
     };
   });
 
@@ -591,7 +606,13 @@ export const make = Effect.gen(function* () {
               new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
             catch: binaryFileError,
           });
-          return { relativePath: target.relativePath, contents, byteLength: stat.size, truncated };
+          return {
+            relativePath: target.relativePath,
+            contents,
+            byteLength: stat.size,
+            truncated,
+            ...(target.outsideRoot ? { readOnly: true } : {}),
+          };
         }),
       (handle) =>
         handle === null
@@ -621,7 +642,7 @@ export const make = Effect.gen(function* () {
     });
     const realWorkspaceRoot = yield* Effect.tryPromise({
       // Resolve `..` in cwd the way the relative path was resolved, before following links.
-      try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+      try: () => realpathWithFallback(path.resolve(input.cwd)),
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
