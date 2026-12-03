@@ -73,17 +73,17 @@ const vikunjaTracker = {
   },
 } as unknown as StandaloneIssueTrackerApi;
 
-function vikunjaConnectionsLayer(secrets: Map<string, string>) {
+function vikunjaConnectionsLayer(
+  secrets: Map<string, string>,
+  registry = IssueTrackerRegistry.fromTrackers([vikunjaTracker]),
+) {
   let random = 0;
   return IssueTrackerConnections.layer.pipe(
     Layer.provideMerge(IssueTrackerBindings.layer),
     Layer.provideMerge(
       Layer.mergeAll(
         SqlitePersistence.layerMemory,
-        Layer.succeed(
-          IssueTrackerRegistry.IssueTrackerRegistry,
-          IssueTrackerRegistry.fromTrackers([vikunjaTracker]),
-        ),
+        Layer.succeed(IssueTrackerRegistry.IssueTrackerRegistry, registry),
         Layer.mock(ServerSecretStore.ServerSecretStore)({
           get: (name) =>
             Effect.succeed(
@@ -105,6 +105,21 @@ function vikunjaConnectionsLayer(secrets: Map<string, string>) {
 }
 
 describe("IssueTrackerConnections", () => {
+  it.effect("refuses a switched-off tracker and leaves its saved credential in place", () => {
+    const secrets = new Map([[FIRST_TOKEN, "saved-vikunja-credential"]]);
+    const switchedOff = IssueTrackerRegistry.fromTrackers([], new Map([[VIKUNJA, "vikunja"]]));
+    return Effect.gen(function* () {
+      const connections = yield* IssueTrackerConnections.IssueTrackerConnections;
+      expect((yield* connections.list).trackers).toEqual([]);
+      const refusal = yield* Effect.flip(
+        connections.connect({ tracker: VIKUNJA, token: "fresh", fields: { url: "https://v.io" } }),
+      );
+      expect(refusal).toMatchObject({ tracker: VIKUNJA, reason: "unknown-tracker" });
+      expect(refusal.detail).toContain("Add vikunja to T3CODE_FEATURE_FLAGS");
+      expect(Object.fromEntries(secrets)).toEqual({ [FIRST_TOKEN]: "saved-vikunja-credential" });
+    }).pipe(Effect.provide(vikunjaConnectionsLayer(secrets, switchedOff)));
+  });
+
   it.effect("keeps each account's key and bindings apart, and no key past its account", () => {
     const secrets = new Map<string, string>();
     const probing = Deferred.makeUnsafe<void>();

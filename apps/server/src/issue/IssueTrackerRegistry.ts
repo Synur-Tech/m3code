@@ -5,6 +5,8 @@ import type { IssueTrackerKind } from "@t3tools/contracts";
 import * as JiraDriver from "@t3tools/issue-tracker-jira/server/driver";
 import * as LinearDriver from "@t3tools/issue-tracker-linear/server/driver";
 import * as VikunjaDriver from "@t3tools/issue-tracker-vikunja/server/driver";
+import { VIKUNJA_KIND } from "@t3tools/issue-tracker-vikunja/shared/issueUrl";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import {
   isStandaloneIssueTracker,
   type IssueTrackerApi,
@@ -22,28 +24,62 @@ export class IssueTrackerRegistry extends Context.Service<
     readonly kinds: ReadonlyArray<IssueTrackerKind>;
     /** The trackers a user connects with a credential of their own, in registration order. */
     readonly standalone: ReadonlyArray<StandaloneIssueTrackerApi>;
+    /** The `T3CODE_FEATURE_FLAGS` name that turns this tracker on, or null when none would. */
+    readonly optInFlag: (kind: IssueTrackerKind) => string | null;
   }
 >()("t3/issue/IssueTrackerRegistry") {}
 
 /** Exported for tests, which stand a registry up from trackers they supply themselves. */
 export function fromTrackers(
   trackers: ReadonlyArray<IssueTrackerApi>,
+  switchedOff: ReadonlyMap<IssueTrackerKind, string> = new Map(),
 ): IssueTrackerRegistry["Service"] {
   const byKind = new Map(trackers.map((tracker) => [tracker.kind, tracker]));
   return {
     get: (kind) => byKind.get(kind) ?? null,
     kinds: trackers.map((tracker) => tracker.kind),
     standalone: trackers.filter(isStandaloneIssueTracker),
+    optInFlag: (kind) => switchedOff.get(kind) ?? null,
   };
 }
 
 /** Trackers that are not a git host's own. Each signs requests with a credential from Settings. */
-const STANDALONE_TRACKERS = [LinearDriver.make, JiraDriver.make, VikunjaDriver.make];
+const STANDALONE_TRACKERS = [LinearDriver.make, JiraDriver.make];
+
+type OptInTracker = {
+  readonly kind: IssueTrackerKind;
+  readonly flag: string;
+  readonly isOn: (flags: FeatureFlags.FeatureFlagValues) => boolean;
+  readonly make: typeof VikunjaDriver.make;
+};
+
+/**
+ * Standalone trackers a server offers only once its operator turns their feature flag on. While
+ * off, a tracker's saved credentials and bindings stay in storage untouched, just unused.
+ */
+const OPT_IN_TRACKERS: ReadonlyArray<OptInTracker> = [
+  { kind: VIKUNJA_KIND, flag: "vikunja", isOn: (flags) => flags.vikunja, make: VikunjaDriver.make },
+];
+
+export function optInTrackersFor(flags: FeatureFlags.FeatureFlagValues) {
+  const switchedOff = OPT_IN_TRACKERS.filter((tracker) => !tracker.isOn(flags));
+  return {
+    switchedOn: OPT_IN_TRACKERS.filter((tracker) => tracker.isOn(flags)),
+    switchedOff: new Map(switchedOff.map((tracker) => [tracker.kind, tracker.flag] as const)),
+  };
+}
 
 const make = Effect.gen(function* () {
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;
-  const standalone = yield* Effect.all(STANDALONE_TRACKERS);
-  return fromTrackers([...drivers.flatMap(({ instance }) => instance.issues ?? []), ...standalone]);
+  const optIn = optInTrackersFor(yield* FeatureFlags.FeatureFlags);
+  const standalone = yield* Effect.all([
+    ...STANDALONE_TRACKERS,
+    ...optIn.switchedOn.map((tracker) => tracker.make),
+  ]);
+  return fromTrackers(
+    [...drivers.flatMap(({ instance }) => instance.issues ?? []), ...standalone],
+    optIn.switchedOff,
+  );
 });
 
 export const layer = Layer.effect(IssueTrackerRegistry, make).pipe(

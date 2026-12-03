@@ -73,15 +73,18 @@ const make = Effect.gen(function* () {
     tracker: IssueTrackerKind,
   ): Effect.Effect<StandaloneIssueTrackerApi, IssueTrackerConnectionError> => {
     const found = registry.standalone.find((api) => api.kind === tracker);
-    return found === undefined
-      ? Effect.fail(
-          new IssueTrackerConnectionError({
-            tracker,
-            reason: "unknown-tracker",
-            detail: "This server has no such issue tracker.",
-          }),
-        )
-      : Effect.succeed(found);
+    if (found !== undefined) return Effect.succeed(found);
+    const optInFlag = registry.optInFlag(tracker);
+    return Effect.fail(
+      new IssueTrackerConnectionError({
+        tracker,
+        reason: "unknown-tracker",
+        detail:
+          optInFlag === null
+            ? "This server has no such issue tracker."
+            : `This issue tracker is off on this server. Add ${optInFlag} to T3CODE_FEATURE_FLAGS and restart the server to turn it on.`,
+      }),
+    );
   };
 
   /** The kind an error about no tracker in particular is filed under. */
