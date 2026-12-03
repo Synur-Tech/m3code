@@ -342,6 +342,24 @@ fs.readFileSync = (file, ...rest) => {
           [VERSION],
         );
 
+        // Without T3CODE_HOME the cache is M3's home, never upstream T3 Code's ~/.t3.
+        const userHome = path.join(root, "user");
+        const defaulted = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: {
+            PATH: env.PATH,
+            HOME: userHome,
+            T3CODE_TEST_CALLS: env.T3CODE_TEST_CALLS,
+            T3CODE_RELEASE_BASE_URL: release.baseUrl,
+          },
+        });
+        assert.equal(defaulted.exitCode, 0, defaulted.stderr);
+        assert.deepStrictEqual(yield* fs.readDirectory(userHome), [".m3"]);
+        assert.deepStrictEqual(
+          yield* fs.readDirectory(path.join(userHome, ".m3/runtime/versions")),
+          [VERSION],
+        );
+
         release.corruptChecksum();
         const corrupt = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,

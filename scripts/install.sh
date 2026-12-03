@@ -8,7 +8,7 @@
 #   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   T3CODE_HOME              T3 home directory (default: ~/.t3)
+#   T3CODE_HOME              M3 home directory (default: ~/.m3)
 #   T3CODE_INSTALL_BIN_DIR   where the `t3` command goes (default: ~/.local/bin)
 #   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
@@ -19,7 +19,9 @@ set -eu
 
 repo="Synur-Tech/m3code"
 base_url="${T3CODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
-t3_home="${T3CODE_HOME:-$HOME/.t3}"
+# Not ~/.t3: that is upstream T3 Code's home (packages/shared/src/m3Identity.ts).
+t3_home="${T3CODE_HOME:-$HOME/.m3}"
+upstream_home="$HOME/.t3"
 case "$t3_home" in
   /*) ;;
   *)
@@ -267,6 +269,10 @@ else
   trap - EXIT
 fi
 
+if [ -z "${T3CODE_HOME:-}" ] && [ -d "${upstream_home}/runtime/versions" ]; then
+  if "$interactive"; then printf '\r\033[2K' >&2; fi
+  printf '  M3 Code now lives in %s; the install in %s is left untouched.\n' "$t3_home" "$upstream_home" >&2
+fi
 step "Setting up the t3 command..."
 mkdir -p "$bin_dir"
 # Exec by absolute path: through a symlink, argv0 is the link, and the Cursor SDK looks for its
