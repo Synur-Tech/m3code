@@ -1115,7 +1115,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           providers: { opencode: { serverUrl: "http://127.0.0.1:4096" }, cursor: {} },
           defaultModelSelection: { instanceId: "cursor_work", model: "auto" },
           textGenerationModelSelection: { instanceId: "grok_work", model: "grok-build" },
-          // The fork defaults to local-only fallback; this case covers the cloud fallback.
+          // The fork defaults to local-only fallback; this case covers falling back to any provider.
           textGenerationFallback: "any",
           providerInstances: {
             cursor_work: {
@@ -1154,7 +1154,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       );
       assert.equal(settings.defaultModelSelection?.instanceId, "cursor_work");
       assert.equal(settings.defaultModelSelection?.model, "auto");
-      assert.equal(settings.textGenerationModelSelection.instanceId, "codex");
+      // The fork's fallback order tries Pi and OpenCode before Codex.
+      assert.equal(settings.textGenerationModelSelection.instanceId, "opencode");
       const legacy = settings.providerInstances[ProviderInstanceId.make("grok_work")];
       assert.deepEqual(legacy, {
         driver: ProviderDriverKind.make("grok"),
