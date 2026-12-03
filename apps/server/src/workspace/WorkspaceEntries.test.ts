@@ -20,7 +20,9 @@ import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ServerSettings from "../serverSettings.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 
@@ -29,8 +31,26 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, readdir: vi.fn(actual.readdir) };
 });
 
+const UNKNOWN_WORKSPACE_PREFIX = "t3code-unknown-workspace-";
+const layerKnownWorkspacesTest = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
+  assertContains: (cwd) =>
+    cwd.includes(UNKNOWN_WORKSPACE_PREFIX)
+      ? Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd }))
+      : Effect.void,
+});
+
+const layerWorkspaceEntries = (settings: { readonly allowOutOfWorkspaceFileReads: boolean }) =>
+  WorkspaceEntries.layer.pipe(
+    Layer.provide(WorkspacePaths.layer),
+    Layer.provide(layerKnownWorkspacesTest),
+    Layer.provide(ServerSettings.ServerSettingsService.layerTest(settings)),
+  );
+
+const withOutOfWorkspaceReads = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.provide(layerWorkspaceEntries({ allowOutOfWorkspaceFileReads: true })));
+
 const layerTest = Layer.empty.pipe(
-  Layer.provideMerge(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+  Layer.provideMerge(layerWorkspaceEntries({ allowOutOfWorkspaceFileReads: false })),
   Layer.provideMerge(WorkspacePaths.layer),
   Layer.provideMerge(VcsProcess.layer),
   Layer.provide(
@@ -190,7 +210,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(root.entries.toSorted((a, b) => a.path.localeCompare(b.path))).toEqual([
           { path: "link.txt", kind: "file" },
           { path: "linkdir", kind: "directory" },
-          { path: "outside-link", kind: "directory" },
           { path: "real.txt", kind: "file" },
           { path: "realdir", kind: "directory" },
         ]);
@@ -198,10 +217,22 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           entries: [{ path: "linkdir/nested.txt", kind: "file" }],
           truncated: false,
         });
-        expect(yield* workspaceEntries.list({ cwd, directoryPath: "outside-link" })).toEqual({
-          entries: [{ path: "outside-link/outside.txt", kind: "file" }],
-          truncated: false,
-        });
+        const outsideError = yield* workspaceEntries
+          .list({ cwd, directoryPath: "outside-link" })
+          .pipe(Effect.flip);
+        expect(outsideError._tag).toBe("WorkspaceEntriesReadDirectoryError");
+
+        yield* withOutOfWorkspaceReads(
+          Effect.gen(function* () {
+            const optedIn = yield* WorkspaceEntries.WorkspaceEntries;
+            const optedInRoot = yield* optedIn.list({ cwd, directoryPath: "" });
+            expect(optedInRoot.entries.map((entry) => entry.path)).toContain("outside-link");
+            expect(yield* optedIn.list({ cwd, directoryPath: "outside-link" })).toEqual({
+              entries: [{ path: "outside-link/outside.txt", kind: "file" }],
+              truncated: false,
+            });
+          }),
+        );
       }),
     );
 
@@ -366,29 +397,75 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
-    it.effect("rejects directory traversal and git internals", () =>
+    it.effect(
+      "rejects directory traversal, git internals, and symlinks outside the workspace",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTempDir();
+          const outside = yield* makeTempDir();
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* writeTextFile(cwd, ".git/HEAD");
+          yield* writeTextFile(outside, "repo/.git/HEAD");
+          const platform = yield* HostProcess.Platform;
+          const linkedPaths = platform !== "win32" ? ["external", "external-git"] : [];
+          if (platform !== "win32") {
+            yield* fileSystem.symlink(outside, path.join(cwd, "external"));
+            yield* fileSystem.symlink(
+              path.join(outside, "repo/.git"),
+              path.join(cwd, "external-git"),
+            );
+          }
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          for (const directoryPath of ["../", outside, ".git", "missing", ...linkedPaths]) {
+            const error = yield* workspaceEntries.list({ cwd, directoryPath }).pipe(Effect.flip);
+            expect(error._tag).toBe("WorkspaceEntriesReadDirectoryError");
+          }
+          if (platform !== "win32") {
+            const error = yield* withOutOfWorkspaceReads(
+              Effect.gen(function* () {
+                const optedIn = yield* WorkspaceEntries.WorkspaceEntries;
+                return yield* optedIn.list({ cwd, directoryPath: "external-git" });
+              }),
+            ).pipe(Effect.flip);
+            expect(error._tag).toBe("WorkspaceEntriesReadDirectoryError");
+          }
+        }),
+    );
+
+    it.effect("rejects unknown workspaces unless allowOutOfWorkspaceFileReads is enabled", () =>
       Effect.gen(function* () {
-        const cwd = yield* makeTempDir();
-        const outside = yield* makeTempDir();
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        yield* writeTextFile(cwd, ".git/HEAD");
-        yield* writeTextFile(outside, "repo/.git/HEAD");
-        const platform = yield* HostProcess.Platform;
-        if (platform !== "win32") {
-          yield* fileSystem.symlink(path.join(outside, "repo/.git"), path.join(cwd, "external"));
-        }
+        const cwd = yield* makeTempDir({ prefix: UNKNOWN_WORKSPACE_PREFIX });
+        yield* writeTextFile(cwd, "notes.md");
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-        for (const directoryPath of [
-          "../",
-          outside,
-          ".git",
-          "missing",
-          ...(platform !== "win32" ? ["external"] : []),
-        ]) {
-          const error = yield* workspaceEntries.list({ cwd, directoryPath }).pipe(Effect.flip);
-          expect(error._tag).toBe("WorkspaceEntriesReadDirectoryError");
-        }
+        const errors = yield* Effect.all([
+          Effect.flip(workspaceEntries.list({ cwd })),
+          Effect.flip(workspaceEntries.list({ cwd, directoryPath: "" })),
+          Effect.flip(workspaceEntries.listIgnoredFiles({ cwd })),
+          Effect.flip(workspaceEntries.search({ cwd, query: "notes", limit: 10 })),
+          Effect.flip(
+            workspaceEntries.searchContents({
+              cwd,
+              query: "notes",
+              limit: 10,
+              caseSensitive: false,
+              wholeWord: false,
+              useRegex: false,
+            }),
+          ),
+        ]);
+        expect(errors.map((error) => error._tag)).toEqual(
+          Array.from({ length: 5 }, () => "UnknownWorkspaceError"),
+        );
+
+        expect(
+          yield* withOutOfWorkspaceReads(
+            Effect.gen(function* () {
+              const optedIn = yield* WorkspaceEntries.WorkspaceEntries;
+              return yield* optedIn.list({ cwd, directoryPath: "" });
+            }),
+          ),
+        ).toEqual({ entries: [{ path: "notes.md", kind: "file" }], truncated: false });
       }),
     );
 

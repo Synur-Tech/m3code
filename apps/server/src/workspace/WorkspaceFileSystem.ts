@@ -18,18 +18,17 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
+import { makeAllowsOutOfWorkspaceFileReads } from "./outOfWorkspaceFileReads.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
 
@@ -177,7 +176,7 @@ export const make = Effect.gen(function* () {
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const allowsOutOfWorkspaceFileReads = yield* makeAllowsOutOfWorkspaceFileReads;
 
   const toHostPath = (requestedPath: string) =>
     toHostDrivePath(requestedPath).pipe(
@@ -192,12 +191,7 @@ export const make = Effect.gen(function* () {
     // Chips ask as soon as an agent's message renders, and touching a network
     // path makes Windows sign in to its host with the user's NTLM credentials.
     if (!path.isAbsolute(expandedPath) || isNetworkPath(expandedPath)) return null;
-    const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-      ? yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-          Effect.orElseSucceed(() => false),
-        )
-      : false;
+    const allowOutOfWorkspaceReads = yield* allowsOutOfWorkspaceFileReads();
     if (!allowOutOfWorkspaceReads) {
       const withinKnownWorkspace = yield* knownWorkspaces.assertContains(expandedPath).pipe(
         Effect.as(true),
@@ -299,12 +293,7 @@ export const make = Effect.gen(function* () {
         relativePath: input.relativePath,
       });
     }
-    const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-      ? yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-          Effect.orElseSucceed(() => false),
-        )
-      : false;
+    const allowOutOfWorkspaceReads = yield* allowsOutOfWorkspaceFileReads();
     const assertKnownWorkspaceForRead = (realWorkspaceRoot: string) =>
       knownWorkspaces.assertContains(realWorkspaceRoot).pipe(
         Effect.mapError(

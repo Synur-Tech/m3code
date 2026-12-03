@@ -667,6 +667,51 @@ describe("AssetAccess", () => {
   );
 
   it.effect.skipIf(!symlinksSupported)(
+    "refuses a link out of the workspace into an unknown folder unless allowOutOfWorkspaceFileReads is enabled",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-linked-unknown-root-" });
+        const unknown = yield* fs.makeTempDirectoryScoped({ prefix: UNKNOWN_WORKSPACE_PREFIX });
+        yield* fs.writeFileString(path.join(unknown, "diagram.png"), "png bytes");
+        yield* fs.symlink(unknown, path.join(root, "_files"));
+
+        const resources = [
+          {
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-1"),
+            path: "_files/diagram.png",
+          },
+          { _tag: "draft-workspace-file", cwd: root, path: "_files/diagram.png" },
+        ] as const;
+        for (const resource of resources) {
+          const error = yield* issueAssetUrl({ resource, workspaceRoot: root }).pipe(Effect.flip);
+          expect(error._tag).toBe("AssetWorkspaceAssetNotFoundError");
+        }
+
+        const optedInLayer = ServerSettings.ServerSettingsService.layerTest({
+          allowOutOfWorkspaceFileReads: true,
+        });
+        for (const resource of resources) {
+          const result = yield* issueAssetUrl({ resource, workspaceRoot: root }).pipe(
+            Effect.provide(optedInLayer),
+          );
+          const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const separator = suffix.indexOf("/");
+          expect(
+            yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1)).pipe(
+              Effect.provide(optedInLayer),
+            ),
+          ).toMatchObject({
+            kind: "file",
+            path: yield* fs.realPath(path.join(unknown, "diagram.png")),
+          });
+        }
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
     "preserves absolute draft previews through stable symlinks",
     () =>
       Effect.gen(function* () {

@@ -30,8 +30,10 @@ import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
+import { makeAllowsOutOfWorkspaceFileReads } from "./outOfWorkspaceFileReads.ts";
 
 export class WorkspaceEntriesWindowsPathUnsupportedError extends Schema.TaggedError<WorkspaceEntriesWindowsPathUnsupportedError>()(
   "WorkspaceEntriesWindowsPathUnsupportedError",
@@ -86,6 +88,7 @@ export type WorkspaceEntriesBrowseError = typeof WorkspaceEntriesBrowseError.Typ
 
 export const WorkspaceEntriesError = Schema.Union([
   WorkspaceEntriesReadDirectoryError,
+  KnownWorkspaces.UnknownWorkspaceError,
   WorkspacePaths.WorkspaceRootNotExistsError,
   WorkspacePaths.WorkspaceRootCreateFailedError,
   WorkspacePaths.WorkspaceRootStatFailedError,
@@ -182,11 +185,23 @@ export const make = Effect.gen(function* () {
       });
   };
   const vcsProcess = yield* VcsProcess.VcsProcess;
+  const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
+  const allowsOutOfWorkspaceFileReads = yield* makeAllowsOutOfWorkspaceFileReads;
 
   const normalizeWorkspaceRoot = Effect.fn("WorkspaceEntries.normalizeWorkspaceRoot")(function* (
     cwd: string,
   ): Effect.fn.Return<string, WorkspaceEntriesError> {
     return yield* workspacePaths.normalizeWorkspaceRoot(cwd);
+  });
+
+  const normalizeReadableWorkspaceRoot = Effect.fn(
+    "WorkspaceEntries.normalizeReadableWorkspaceRoot",
+  )(function* (cwd: string): Effect.fn.Return<string, WorkspaceEntriesError> {
+    const normalizedCwd = yield* normalizeWorkspaceRoot(cwd);
+    if (!(yield* allowsOutOfWorkspaceFileReads())) {
+      yield* knownWorkspaces.assertContains(normalizedCwd);
+    }
+    return normalizedCwd;
   });
 
   // Refreshing goes through `get`, which restarts the map's idle timer, so idleness is measured
@@ -317,7 +332,7 @@ export const make = Effect.gen(function* () {
 
   const search: WorkspaceEntries["Service"]["search"] = Effect.fn("WorkspaceEntries.search")(
     function* (input) {
-      const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+      const normalizedCwd = yield* normalizeReadableWorkspaceRoot(input.cwd);
       const normalizedQuery = normalizeSearchQuery(input.query, {
         trimLeadingPattern: PATH_QUERY_PREFIX_PATTERN,
       });
@@ -418,7 +433,7 @@ export const make = Effect.gen(function* () {
   const searchContents: WorkspaceEntries["Service"]["searchContents"] = Effect.fn(
     "WorkspaceEntries.searchContents",
   )(function* (input) {
-    const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+    const normalizedCwd = yield* normalizeReadableWorkspaceRoot(input.cwd);
     const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "content");
     markSearched(indexKey, yield* Clock.currentTimeMillis);
     return yield* Effect.gen(function* () {
@@ -429,9 +444,10 @@ export const make = Effect.gen(function* () {
 
   const list: WorkspaceEntries["Service"]["list"] = Effect.fn("WorkspaceEntries.list")(
     function* (input) {
-      const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+      const normalizedCwd = yield* normalizeReadableWorkspaceRoot(input.cwd);
       if (input.directoryPath !== undefined) {
         const directoryPath = input.directoryPath;
+        const followsLinksOutOfRoot = yield* allowsOutOfWorkspaceFileReads();
         const toError = (cause: unknown) =>
           new WorkspaceEntriesReadDirectoryError({
             cwd: normalizedCwd,
@@ -459,16 +475,18 @@ export const make = Effect.gen(function* () {
                 !path.isAbsolute(relativeChild)
               );
             };
-            // `filesystem:read` covers the whole OS account, so links may lead out of the
-            // root, but not onto a share: Windows signs in to it with the user's credentials.
+            // With `allowOutOfWorkspaceFileReads`, links may lead out of the root, but not
+            // onto a share: Windows signs in to it with the user's credentials.
             const isListable = (resolved: string) =>
               isSameOrInside(root, resolved)
                 ? !path.relative(root, resolved).split(path.sep).includes(".git")
-                : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git");
+                : followsLinksOutOfRoot &&
+                  !isNetworkPath(resolved) &&
+                  !resolved.split(path.sep).includes(".git");
             const directory = await NodeFSP.realpath(target.absolutePath);
             const relative = path.relative(root, directory);
             if (!isListable(directory) || target.relativePath.split("/").includes(".git")) {
-              throw new Error("Directory must not be a network share or inside .git.");
+              throw new Error("Directory must be listable from the workspace and outside .git.");
             }
             const children = await NodeFSP.readdir(directory, { withFileTypes: true });
             // Reject canonical ancestors so "Expand all folders" cannot follow a cycle.
@@ -608,7 +626,7 @@ export const make = Effect.gen(function* () {
   const listIgnoredFiles: WorkspaceEntries["Service"]["listIgnoredFiles"] = Effect.fn(
     "WorkspaceEntries.listIgnoredFiles",
   )(function* (input) {
-    const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+    const normalizedCwd = yield* normalizeReadableWorkspaceRoot(input.cwd);
     // `--directory` reports a folder holding nothing but ignored files as one
     // `name/` entry, which is how `node_modules` and build output drop out.
     const result = yield* vcsProcess

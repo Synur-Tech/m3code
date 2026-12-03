@@ -57,11 +57,11 @@ import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
+import { makeAllowsOutOfWorkspaceFileReads } from "../workspace/outOfWorkspaceFileReads.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
@@ -432,14 +432,8 @@ const readImageDimensionsFromHeader = (filePath: string) =>
 const isAllowedByWorkspacePolicy = Effect.fn("AssetAccess.isAllowedByWorkspacePolicy")(function* (
   candidatePath: string,
 ) {
-  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const allowOutOfWorkspaceReads = Option.isSome(serverSettings)
-    ? yield* serverSettings.value.getSettings.pipe(
-        Effect.map((settings) => settings.allowOutOfWorkspaceFileReads),
-        Effect.orElseSucceed(() => false),
-      )
-    : false;
-  if (allowOutOfWorkspaceReads) return true;
+  const allowsOutOfWorkspaceFileReads = yield* makeAllowsOutOfWorkspaceFileReads;
+  if (yield* allowsOutOfWorkspaceFileReads()) return true;
   const knownWorkspaces = yield* Effect.serviceOption(KnownWorkspaces.KnownWorkspaces);
   return Option.isSome(knownWorkspaces)
     ? yield* knownWorkspaces.value.assertContains(candidatePath).pipe(

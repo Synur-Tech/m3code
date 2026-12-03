@@ -676,6 +676,8 @@ function projectEntriesFailureContext(error: WorkspaceEntries.WorkspaceEntriesEr
         ...(error.cwd !== undefined ? { normalizedCwd: error.cwd } : {}),
         detail: error.message,
       };
+    case "UnknownWorkspaceError":
+      return { failure: "directory_list_failed", detail: error.message };
     case "WorkspaceSearchIndexCreateFailed":
       return {
         failure: "search_index_create_failed",
