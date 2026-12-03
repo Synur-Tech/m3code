@@ -63,16 +63,36 @@ jobs:
           set -euo pipefail
           TAG="main-latest"
           NOTES="Rolling unsigned macOS Apple Silicon build from \`main\` (\`${GITHUB_SHA:0:10}\`)."
+
+          # A rerun of an older run must not move the manifest backwards and downgrade clients.
+          is_main_tip() {
+            local main_tip
+            if ! main_tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"; then
+              echo "::warning::Could not resolve the main tip; skipping latest-main.json publish."
+              return 1
+            fi
+            if [ "$main_tip" != "$GITHUB_SHA" ]; then
+              echo "::notice::${GITHUB_SHA:0:10} is no longer the main tip (${main_tip:0:10}); skipping latest-main.json publish."
+              return 1
+            fi
+          }
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Reuse an existing commit-stamped ZIP on same-commit reruns so live manifests never break.
             existing_zip="$(gh release view "$TAG" --json assets --jq \
-              --arg name "$ASSET_NAME" '[.assets[] | select(.name == $name)] | length')"
+              '[.assets[] | select(.name == env.ASSET_NAME)] | length')"
             if [ "$existing_zip" -eq 0 ]; then
               gh release upload "$TAG" "release/${ASSET_NAME}"
+            fi
+            if ! is_main_tip; then
+              exit 0
             fi
             gh release upload "$TAG" release/latest-main.json --clobber
             gh release edit "$TAG" --target "$GITHUB_SHA" --notes "$NOTES"
           else
+            if ! is_main_tip; then
+              exit 0
+            fi
             gh release create "$TAG" "release/${ASSET_NAME}" release/latest-main.json \
               --prerelease \
               --target "$GITHUB_SHA" \
@@ -82,8 +102,7 @@ jobs:
 
           # Protect the current manifest's ZIP and keep the 3 newest prior commit-stamped ZIPs.
           stale_assets="$(gh release view "$TAG" --json assets --jq \
-            --arg current "$ASSET_NAME" \
-            '[.assets[] | select(.name != $current and (.name | test("^M3-Code-arm64-[0-9a-f]+\\.zip$")))] | sort_by(.updatedAt) | reverse | .[3:] | .[].name')"
+            '[.assets[] | select(.name != env.ASSET_NAME and (.name | test("^M3-Code-arm64-[0-9a-f]+\\.zip$")))] | sort_by(.updatedAt) | reverse | .[3:] | .[].name')"
           for old_asset in $stale_assets; do
             gh release delete-asset "$TAG" "$old_asset" --yes || true
           done

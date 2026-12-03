@@ -7,7 +7,8 @@ APP_NAME="M3 Code (Beta).app"
 APP_DIR="/Applications"
 APP_DEST="${APP_DIR}/${APP_NAME}"
 STATE_FILE="${HOME}/.m3-local-installed-sha"
-LOCK_DIR="${HOME}/.m3-local-update.lock"
+LOCK_FILE="${HOME}/.m3-local-update.lockfile"
+EX_TEMPFAIL=75
 FORCE=0
 RELAUNCH=0
 SKIP_IF_RUNNING=0
@@ -33,25 +34,18 @@ is_app_running() {
   pgrep -f '^/Applications/M3 Code \(Beta\)\.app/Contents/MacOS/' >/dev/null 2>&1
 }
 
-LOCK_HELD=0
+# Hold a flock(2) lock on fd 9 for the whole run; the kernel releases it when the process exits.
 acquire_lock() {
-  if mkdir "$LOCK_DIR" 2>/dev/null; then
-    printf '%s\n' "$$" > "${LOCK_DIR}/pid"
-    LOCK_HELD=1
-    return 0
+  local lockf_status=0
+  exec 9>"$LOCK_FILE"
+  lockf -s -t 0 9 || lockf_status=$?
+  if [ "$lockf_status" -eq "$EX_TEMPFAIL" ]; then
+    echo "Another m3-update process is already running; exiting." >&2
+    exit 0
+  elif [ "$lockf_status" -ne 0 ]; then
+    echo "Could not lock ${LOCK_FILE} (lockf exit ${lockf_status})." >&2
+    exit 1
   fi
-  local holder_pid=""
-  [ -f "${LOCK_DIR}/pid" ] && holder_pid="$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)"
-  if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
-    rm -rf "$LOCK_DIR"
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-      printf '%s\n' "$$" > "${LOCK_DIR}/pid"
-      LOCK_HELD=1
-      return 0
-    fi
-  fi
-  echo "Another m3-update process is already running (pid ${holder_pid:-unknown}); exiting." >&2
-  exit 0
 }
 
 TMP_DIR="$(mktemp -d)"
@@ -72,16 +66,18 @@ restore_backup_if_needed() {
 cleanup() {
   restore_backup_if_needed
   rm -rf "$TMP_DIR" "$STAGED_APP"
-  if [ "$LOCK_HELD" -eq 1 ]; then
-    rm -rf "$LOCK_DIR"
-  fi
 }
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+# Signals exit so the EXIT trap runs rollback and cleanup exactly once.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 acquire_lock
 
 if ! gh release download "$TAG" -R "$REPO" -p latest-main.json -D "$TMP_DIR" >/dev/null 2>&1; then
-  echo "No '$TAG' release found yet on $REPO." >&2
+  # Missing during a --clobber re-upload or before the first publish; the next scheduled run retries.
+  echo "Could not fetch latest-main.json from '$TAG' on $REPO; leaving the current install untouched." >&2
   exit 1
 fi
 
