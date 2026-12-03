@@ -7,6 +7,7 @@ APP_NAME="M3 Code (Beta).app"
 APP_DIR="/Applications"
 APP_DEST="${APP_DIR}/${APP_NAME}"
 STATE_FILE="${HOME}/.m3-local-installed-sha"
+LOCK_DIR="${HOME}/.m3-local-update.lock"
 FORCE=0
 RELAUNCH=0
 SKIP_IF_RUNNING=0
@@ -32,13 +33,52 @@ is_app_running() {
   pgrep -f '^/Applications/M3 Code \(Beta\)\.app/Contents/MacOS/' >/dev/null 2>&1
 }
 
+LOCK_HELD=0
+acquire_lock() {
+  if mkdir "$LOCK_DIR" 2>/dev/null; then
+    printf '%s\n' "$$" > "${LOCK_DIR}/pid"
+    LOCK_HELD=1
+    return 0
+  fi
+  local holder_pid=""
+  [ -f "${LOCK_DIR}/pid" ] && holder_pid="$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)"
+  if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
+    rm -rf "$LOCK_DIR"
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      printf '%s\n' "$$" > "${LOCK_DIR}/pid"
+      LOCK_HELD=1
+      return 0
+    fi
+  fi
+  echo "Another m3-update process is already running (pid ${holder_pid:-unknown}); exiting." >&2
+  exit 0
+}
+
 TMP_DIR="$(mktemp -d)"
 STAGED_APP="${APP_DIR}/.${APP_NAME}.new.$$"
 BACKUP_APP="${APP_DIR}/.${APP_NAME}.prev.$$"
-cleanup() {
-  rm -rf "$TMP_DIR" "$STAGED_APP"
+SWAP_IN_PROGRESS=0
+
+restore_backup_if_needed() {
+  if [ "$SWAP_IN_PROGRESS" -eq 1 ] && [ ! -d "$APP_DEST" ] && [ -d "$BACKUP_APP" ]; then
+    if mv "$BACKUP_APP" "$APP_DEST"; then
+      echo "Restored previous installation from ${BACKUP_APP}." >&2
+    else
+      echo "ERROR: Failed to restore ${APP_DEST}; previous installation preserved at ${BACKUP_APP}." >&2
+    fi
+  fi
 }
-trap cleanup EXIT
+
+cleanup() {
+  restore_backup_if_needed
+  rm -rf "$TMP_DIR" "$STAGED_APP"
+  if [ "$LOCK_HELD" -eq 1 ]; then
+    rm -rf "$LOCK_DIR"
+  fi
+}
+trap cleanup EXIT INT TERM HUP
+
+acquire_lock
 
 if ! gh release download "$TAG" -R "$REPO" -p latest-main.json -D "$TMP_DIR" >/dev/null 2>&1; then
   echo "No '$TAG' release found yet on $REPO." >&2
@@ -99,21 +139,19 @@ if is_app_running; then
   fi
 fi
 
-# Swap into place and preserve the previous bundle until the move succeeds.
-HAD_EXISTING=0
+# Swap into place while preserving the previous bundle until the move succeeds.
+SWAP_IN_PROGRESS=1
 if [ -d "$APP_DEST" ]; then
-  HAD_EXISTING=1
   mv "$APP_DEST" "$BACKUP_APP"
 fi
 
 if ! mv "$STAGED_APP" "$APP_DEST"; then
-  if [ "$HAD_EXISTING" -eq 1 ] && [ -d "$BACKUP_APP" ]; then
-    mv "$BACKUP_APP" "$APP_DEST" || true
-  fi
-  echo "Failed to swap staged bundle into ${APP_DEST}; previous installation restored." >&2
+  restore_backup_if_needed
+  SWAP_IN_PROGRESS=0
   exit 1
 fi
 
+SWAP_IN_PROGRESS=0
 rm -rf "$BACKUP_APP"
 printf '%s\n' "$REMOTE_SHA" > "$STATE_FILE"
 
