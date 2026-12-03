@@ -1,0 +1,68 @@
+name: macOS Main Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: mac-main-build
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac-arm64:
+    name: Build macOS arm64 (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Ensure Rust >= 1.95
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            rustup update stable --no-self-update
+          fi
+          rustc --version
+
+      - name: Build unsigned macOS arm64 bundle
+        run: vp run dist:desktop:dmg:arm64
+
+      - name: Prepare rolling release assets
+        run: |
+          set -euo pipefail
+          zip_file="$(find release -maxdepth 1 -name '*-arm64.zip' | head -n 1)"
+          test -n "$zip_file"
+          cp "$zip_file" release/M3-Code-arm64.zip
+          version="$(jq -r '.version' apps/desktop/package.json)"
+          jq -n \
+            --arg sha "${GITHUB_SHA}" \
+            --arg version "$version" \
+            --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{sha: $sha, version: $version, asset: "M3-Code-arm64.zip", builtAt: $builtAt}' \
+            > release/latest-main.json
+
+      - name: Publish rolling main-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="main-latest"
+          NOTES="Rolling unsigned macOS Apple Silicon build from \`main\` (\`${GITHUB_SHA:0:10}\`)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/M3-Code-arm64.zip release/latest-main.json --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --notes "$NOTES"
+          else
+            gh release create "$TAG" release/M3-Code-arm64.zip release/latest-main.json \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "M3 Code (main latest)" \
+              --notes "$NOTES"
+          fi
