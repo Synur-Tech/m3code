@@ -50,7 +50,8 @@ acquire_lock() {
 
 TMP_DIR="$(mktemp -d)"
 STAGED_APP="${APP_DIR}/.${APP_NAME}.new.$$"
-BACKUP_APP="${APP_DIR}/.${APP_NAME}.prev.$$"
+# Fixed path so a run killed mid-swap leaves a backup the next run can find and restore.
+BACKUP_APP="${APP_DIR}/.${APP_NAME}.m3-update-backup"
 SWAP_IN_PROGRESS=0
 
 restore_backup_if_needed() {
@@ -60,6 +61,18 @@ restore_backup_if_needed() {
     else
       echo "ERROR: Failed to restore ${APP_DEST}; previous installation preserved at ${BACKUP_APP}." >&2
     fi
+  fi
+}
+
+recover_interrupted_swap() {
+  [ -d "$BACKUP_APP" ] || return 0
+  if [ -d "$APP_DEST" ]; then
+    rm -rf "$BACKUP_APP"
+  elif mv "$BACKUP_APP" "$APP_DEST"; then
+    echo "Restored ${APP_DEST} from a previously interrupted update." >&2
+  else
+    echo "ERROR: Failed to restore ${APP_DEST} from ${BACKUP_APP}." >&2
+    exit 1
   fi
 }
 
@@ -74,6 +87,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 acquire_lock
+recover_interrupted_swap
 
 if ! gh release download "$TAG" -R "$REPO" -p latest-main.json -D "$TMP_DIR" >/dev/null 2>&1; then
   # Missing during a --clobber re-upload or before the first publish; the next scheduled run retries.
@@ -87,6 +101,7 @@ ASSET="$(jq -r '.asset' "$TMP_DIR/latest-main.json")"
 LOCAL_SHA=""
 [ -f "$STATE_FILE" ] && LOCAL_SHA="$(cat "$STATE_FILE")"
 
+# A missing bundle overrides the recorded SHA so an interrupted or deleted install is reinstalled.
 if [ "$FORCE" -eq 0 ] && [ "$REMOTE_SHA" = "$LOCAL_SHA" ] && [ -d "$APP_DEST" ]; then
   echo "M3 Code is already up to date (${REMOTE_SHA:0:10})."
   exit 0

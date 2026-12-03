@@ -8,7 +8,8 @@ on:
 
 concurrency:
   group: mac-main-build-${{ github.ref }}
-  cancel-in-progress: true
+  # Queue instead of cancel so a rerun of an older run can never kill the current tip's build.
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -65,11 +66,12 @@ jobs:
           NOTES="Rolling unsigned macOS Apple Silicon build from \`main\` (\`${GITHUB_SHA:0:10}\`)."
 
           # A rerun of an older run must not move the manifest backwards and downgrade clients.
+          # Returns 0 when this commit is the main tip, 1 when it is not; a failed lookup fails the job.
           is_main_tip() {
             local main_tip
-            if ! main_tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"; then
-              echo "::warning::Could not resolve the main tip; skipping latest-main.json publish."
-              return 1
+            if ! main_tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)" || [ -z "$main_tip" ]; then
+              echo "::error::Could not resolve the main tip; refusing to guess whether to publish latest-main.json."
+              exit 1
             fi
             if [ "$main_tip" != "$GITHUB_SHA" ]; then
               echo "::notice::${GITHUB_SHA:0:10} is no longer the main tip (${main_tip:0:10}); skipping latest-main.json publish."
