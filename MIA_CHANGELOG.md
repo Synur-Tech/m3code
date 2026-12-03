@@ -7,17 +7,21 @@ the official T3 Code mobile app keeps working against this fork's server.
 
 ## 2026-12-03: M3 Code no longer shares T3 Code's data directory or app identity
 
-- **M3 Code keeps its data in `~/.m3`**: the desktop app, `t3` CLI, installers and WSL runtime
-  defaulted to `~/.t3`, upstream T3 Code's home. With both installed, M3 opened T3 Code's database,
+- **M3 Code keeps its data in `~/.m3`**: the desktop app, its bundled `t3` CLI, the WSL runtime
+  and dev tooling defaulted to `~/.t3`, upstream T3 Code's home. With both installed, M3 opened T3 Code's database,
   whose migrations differ from this fork's, refused to start, and offered to roll back to T3 Code.
-  `T3CODE_HOME` still overrides the default. Nothing is copied from `~/.t3`; it belongs to T3 Code.
+  `T3CODE_HOME` still overrides the default. Nothing is copied from `~/.t3` (including the V1
+  Local Storage import); it belongs to T3 Code. Dev database scripts refuse both live homes.
 - **Desktop identity is `com.m3code.m3code`**: bundle id, Windows AppUserModelId, Electron profile
   (`m3code`, `m3code-dev`) and background service (`com.m3code.m3code.service`, `m3code.service`,
   `m3code-<domain>-<user>` task) no longer match T3 Code's, so preferences, profiles and services
   stay separate. Uninstalling M3 Code no longer removes T3 Code's profiles, preferences or service.
 - Constants live in `packages/shared/src/m3Identity.ts`; `scripts/check-fork-invariants.sh` checks
-  them after each upstream merge. SSH remote hosts (`packages/ssh/src/tunnel.ts`), Linux packaging
-  ids, `t3code://` deep links and managed-policy locations are unchanged.
+  them after each upstream merge. Unchanged: the `install.sh` / `install.ps1` / npm bootstrap
+  installers (they still install upstream T3 Code's CLI into `~/.t3`), SSH remote hosts
+  (`packages/ssh/src/tunnel.ts`), Linux packaging ids, `t3code://` deep links, managed-policy
+  locations, and services installed by earlier M3 builds under T3 Code's labels (they cannot be
+  told apart from T3 Code's own, so remove them with T3 Code's `t3 service uninstall` if needed).
 
 ## 2026-11-25: Runtime downloads come from this fork, not upstream
 

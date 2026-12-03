@@ -62,10 +62,7 @@ const MAC_CACHE_NAMES = [
   "M3 Code (Dev)",
 ] as const;
 
-const MAC_PREFERENCE_FILES = [
-  "com.m3code.m3code.plist",
-  "com.m3code.m3code.helper.plist",
-] as const;
+const MAC_PREFERENCE_FILES = ["com.m3code.m3code.plist", "com.m3code.m3code.helper.plist"] as const;
 
 const MAC_SAVED_STATE_DIRS = ["com.m3code.m3code.savedState"] as const;
 

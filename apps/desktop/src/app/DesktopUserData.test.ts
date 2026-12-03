@@ -45,26 +45,30 @@ it.effect.each(["M3 Code", "M3 Code (Beta)"])(
 it.effect.each([
   { isDevelopment: false, platform: "win32" as const, expected: "m3code" },
   { isDevelopment: true, platform: "darwin" as const, expected: "m3code-dev" },
-])(
-  "never reuses upstream T3 Code profiles ($expected)",
-  ({ isDevelopment, platform, expected }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "m3-upstream-profile-" });
-      const upstreamProfiles = ["t3code", "t3code-v2", "t3code-dev", "T3 Code (Alpha)", "T3 Code (Dev)"];
-      for (const name of upstreamProfiles) {
-        yield* fs.makeDirectory(path.join(directory, name), { recursive: true });
-        yield* fs.writeFileString(path.join(directory, name, "Local State"), "upstream key");
-      }
-      const userDataPath = yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment,
-        platform,
-      });
-      assert.equal(userDataPath, path.join(directory, expected));
-      assert.isFalse(yield* fs.exists(path.join(userDataPath, "Local State")));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+])("never reuses upstream T3 Code profiles ($expected)", ({ isDevelopment, platform, expected }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "m3-upstream-profile-" });
+    const upstreamProfiles = [
+      "t3code",
+      "t3code-v2",
+      "t3code-dev",
+      "T3 Code (Alpha)",
+      "T3 Code (Dev)",
+    ];
+    for (const name of upstreamProfiles) {
+      yield* fs.makeDirectory(path.join(directory, name), { recursive: true });
+      yield* fs.writeFileString(path.join(directory, name, "Local State"), "upstream key");
+    }
+    const userDataPath = yield* resolveUserDataPath({
+      appDataDirectory: directory,
+      isDevelopment,
+      platform,
+    });
+    assert.equal(userDataPath, path.join(directory, expected));
+    assert.isFalse(yield* fs.exists(path.join(userDataPath, "Local State")));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 const gpuCacheDirectories = [

@@ -7,7 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { DEFAULT_HOME_DIRNAME } from "@t3tools/shared/m3Identity";
+import { DEFAULT_HOME_DIRNAME, UPSTREAM_HOME_DIRNAME } from "@t3tools/shared/m3Identity";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -334,7 +334,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   // The server stores an explicit home's state in userdata, which for ~/.m3 (and upstream
   // T3 Code's ~/.t3) is a live install. Left implicit, dev state goes to ~/.m3/dev.
   const homeDirectory = yield* HostProcess.HomeDirectory;
-  const isLiveHome = [DEFAULT_HOME_DIRNAME, ".t3"].some(
+  const isLiveHome = [DEFAULT_HOME_DIRNAME, UPSTREAM_HOME_DIRNAME].some(
     (name) => resolvedBaseDir === path.join(homeDirectory, name),
   );
   if (configuredBaseDir !== undefined && !isLiveHome) {
