@@ -92,11 +92,7 @@ const MAC_BUNDLE_STORAGE_IDS = ["com.m3code.m3code"] as const;
 // "t3code" caches (compile cache, updater) are shared with upstream T3 Code; leave them.
 const LINUX_CACHE_NAMES = ["m3code", "M3 Code"] as const;
 
-const WINDOWS_LOCAL_APP_DATA_NAMES = [
-  "M3 Code",
-  "m3code-updater",
-  "Programs\\M3 Code",
-] as const;
+const WINDOWS_LOCAL_APP_DATA_NAMES = ["M3 Code", "m3code-updater", "Programs\\M3 Code"] as const;
 
 function isSafeCompleteRemovalPath(input: {
   readonly path: Path.Path;
