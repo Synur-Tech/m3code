@@ -105,9 +105,9 @@ if [ -n "$oauth_usage_calls" ]; then
 fi
 
 release_source="$(committed_file packages/shared/src/cliRelease.ts)"
-if ! printf '%s\n' "$release_source" | grep -qE '^const CLI_RELEASE_REPOSITORY = "[^"]+/[^"]+";$' \
-  || printf '%s\n' "$release_source" | grep -qi 'pingdotgg'; then
-  fail "packages/shared/src/cliRelease.ts: CLI_RELEASE_REPOSITORY must point at the fork, not pingdotgg/t3code"
+if ! printf '%s\n' "$release_source" \
+  | grep -qE '^export const CLI_RELEASE_REPOSITORY = "Synur-Tech/m3code";$'; then
+  fail "packages/shared/src/cliRelease.ts: CLI_RELEASE_REPOSITORY must be Synur-Tech/m3code"
 fi
 
 # MCP `${NAME}` references must resolve against what a provider is launched with (sanitized), so

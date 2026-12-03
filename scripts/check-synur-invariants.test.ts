@@ -25,7 +25,8 @@ const compliantTree: Record<string, string> = {
     "  allowOutOfWorkspaceFileReads: Schema.optionalKey(Schema.Boolean),",
     "",
   ].join("\n"),
-  "packages/shared/src/cliRelease.ts": 'const CLI_RELEASE_REPOSITORY = "MiaAI-Lab/m3code";\n',
+  "packages/shared/src/cliRelease.ts":
+    'export const CLI_RELEASE_REPOSITORY = "Synur-Tech/m3code";\n',
   "apps/server/src/mcp/mcpEnvironmentReferences.ts":
     "export const expand = (lookup: (name: string) => string | undefined) => lookup;\n",
   "apps/server/src/usage/cliproxyApi.ts": 'call("https://api.anthropic.com/api/oauth/usage");\n',
@@ -207,7 +208,16 @@ describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
     [
       "CLI releases from the upstream repository",
       {
-        "packages/shared/src/cliRelease.ts": 'const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";\n',
+        "packages/shared/src/cliRelease.ts":
+          'export const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";\n',
+      },
+      "CLI_RELEASE_REPOSITORY",
+    ],
+    [
+      "CLI releases from the previous fork's repository",
+      {
+        "packages/shared/src/cliRelease.ts":
+          'export const CLI_RELEASE_REPOSITORY = "MiaAI-Lab/m3code";\n',
       },
       "CLI_RELEASE_REPOSITORY",
     ],
