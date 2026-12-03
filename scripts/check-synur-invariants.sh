@@ -74,6 +74,7 @@ fi
 
 expect_setting_default sanitizeProviderEnvironment true
 expect_setting_default allowAgentAutoEnableScheduledTasks false
+expect_setting_default allowOutOfWorkspaceFileReads false
 
 sweep="$(git ls-files -- '.github/workflows/pr-sweep.yml' '.github/workflows/pr-sweep.yaml')"
 if [ -n "$sweep" ]; then
@@ -103,9 +104,60 @@ if [ -n "$oauth_usage_calls" ]; then
   echo "$oauth_usage_calls"
 fi
 
+release_source="$(committed_file packages/shared/src/cliRelease.ts)"
+if ! printf '%s\n' "$release_source" | grep -qE '^const CLI_RELEASE_REPOSITORY = "[^"]+/[^"]+";$' \
+  || printf '%s\n' "$release_source" | grep -qi 'pingdotgg'; then
+  fail "packages/shared/src/cliRelease.ts: CLI_RELEASE_REPOSITORY must point at the fork, not pingdotgg/t3code"
+fi
+
+# MCP `${NAME}` references must resolve against what a provider is launched with (sanitized), so
+# the expansion module may not read the raw host or login-shell environment itself.
+mcp_references=apps/server/src/mcp/mcpEnvironmentReferences.ts
+raw_env_reader='HostProcess\.Environment|process\.env|readLoginShell|LoginShellEnvironment|refreshPathFromLoginShell|os-jank'
+mcp_raw_env_reads="$(source_matches "$raw_env_reader" "$mcp_references")" || exit 2
+if [ -n "$mcp_raw_env_reads" ]; then
+  fail "$mcp_references must expand references from the sanitized provider environment:"
+  echo "$mcp_raw_env_reads"
+fi
+
+shipped_sources=('apps/*/src/*' 'packages/*/src/*')
+host_end='([^A-Za-z0-9_$-]|$)'
+# OTLP: exporter packages, Effect's Otlp modules, the exporter env vars and collector paths. The
+# `otlp*Enabled: false` diagnostics flags in the server contract name OTLP without exporting.
+telemetry_reference='[Pp]ost[Hh]og|@opentelemetry/exporter-|@effect/opentelemetry|observability/Otlp'
+telemetry_reference+='|Otlp(Tracer|Logger|Metrics|Exporter)|OTEL_EXPORTER_OTLP|/v1/(traces|metrics|logs)'"$host_end"
+telemetry_reference+='|@clerk/|clerk\.(com|dev|accounts\.dev|t3\.codes)'"$host_end"
+telemetry_reference+='|@sentry/|sentry\.io'"$host_end"
+telemetry_reference+='|@amplitude/|amplitude-js|amplitude\.com'"$host_end"
+telemetry_reference+='|@segment/|analytics-node|(^|[^A-Za-z0-9_$])segment\.(io|com)'"$host_end"
+telemetry_reference+='|@datadog/|dd-trace|datadoghq\.(com|eu)'
+telemetry_matches="$(source_matches "$telemetry_reference" "${shipped_sources[@]}")" || exit 2
+# botBadgeImages.ts lists Segment's tracking pixel so PR descriptions hide it, never loading it.
+telemetry_sources="$(printf '%s\n' "$telemetry_matches" \
+  | grep -v -e '^$' -e "^apps/mobile/src/features/pull-requests/botBadgeImages\.ts$(printf '\t')")"
+if [ -n "$telemetry_sources" ]; then
+  fail "shipped source references a telemetry, analytics or Clerk SDK or endpoint:"
+  echo "$telemetry_sources"
+fi
+telemetry_package='"(@?posthog[^"]*|@opentelemetry/exporter-[^"]*|@clerk/[^"]*|@sentry/[^"]*'
+telemetry_package+='|@amplitude/[^"]*|amplitude-js|@segment/[^"]*|analytics-node|dd-trace|@datadog/[^"]*)"[[:space:]]*:'
+telemetry_dependencies="$(git grep --cached -nE "$telemetry_package" \
+  -- package.json 'apps/*/package.json' 'packages/*/package.json' 2>"$grep_errors")"
+if [ $? -gt 1 ] || [ -s "$grep_errors" ]; then
+  echo "git grep failed while scanning package.json dependencies" >&2
+  cat "$grep_errors" >&2
+  exit 2
+fi
+if [ -n "$telemetry_dependencies" ]; then
+  fail "a shipped package depends on a telemetry, analytics or Clerk SDK:"
+  echo "$telemetry_dependencies"
+fi
+
 # Reviewed files that hand over the full host environment (`...process.env`, `env: process.env`,
-# `Object.assign(x, process.env)`), with the most such lines each may hold. A provider CLI must get
-# the sanitized environment instead; a new or extra site fails until someone reviews it here.
+# `Object.assign(x, process.env)`, `...(yield* HostProcess.Environment)`,
+# `env: yield* HostProcess.Environment`, or a `?? process.env` / `?? hostEnvironment` fallback), with
+# the most such lines each may hold. A provider CLI must get the sanitized environment instead; a new
+# or extra site fails until someone reviews it here.
 reviewed_env_spreads() {
   cat <<'EOF'
 apps/desktop/scripts/dev-electron.mjs 1
@@ -123,14 +175,27 @@ apps/server/src/device/DeviceService.ts 1
 apps/server/src/device/sshDeviceScript.ts 2
 apps/desktop/src/app/DesktopUninstall.ts 1
 apps/server/src/cli/uninstall.ts 1
-apps/server/src/serviceLauncher.ts 2
+apps/server/src/serviceLauncher.ts 3
 apps/server/src/vcs/VcsProcess.ts 1
 apps/server/src/inference/LocalEngineManager.ts 2
 apps/server/src/process/SpawnWorker.ts 1
 packages/provider-acp/src/server/AcpSessionRuntime.ts 1
 apps/desktop/src/app/DesktopPreReadyPlatform.ts 3
 apps/server/src/cli/consoleStdin.ts 1
-apps/desktop/src/electron/ElectronUpdater.ts 1
+apps/server/src/workspace/hostDrivePath.ts 1
+apps/server/src/preview/ServerBrowserContexts.ts 1
+apps/server/src/terminal/Manager.ts 1
+apps/server/src/process/agentScope.ts 1
+packages/shared/src/shell.ts 1
+packages/provider-core/src/server/maintenanceResolver.ts 4
+apps/server/src/provider/Drivers/ClaudeSkills.ts 1
+apps/server/src/provider/ClaudeProvider.ts 1
+apps/server/src/provider/Drivers/ClaudeHome.ts 1
+apps/server/src/provider/antigravityAuthSupport.ts 4
+apps/server/src/textGeneration/CodexTextGeneration.ts 1
+packages/provider-cursor/src/server/textGeneration.ts 1
+packages/provider-opencode/src/server/OpenCodeServerOwner.ts 1
+packages/provider-acp-registry/src/server/AcpRegistrySupport.ts 5
 EOF
 }
 # Why each entry is safe:
@@ -145,11 +210,25 @@ EOF
 # - LocalEngineManager.ts: local model servers need host GPU and driver variables.
 # - SpawnWorker.ts: fallback only when a caller passes no env; provider launches pass one.
 # - AcpSessionRuntime.ts: used only when the adapter opts into extendEnv or passes no env.
-# - ElectronUpdater.ts: pkexec/sudo installing M3 Code's own downloaded .deb update; polkit and
-#   sudo need the session environment to prompt for the password.
 # - DesktopPreReadyPlatform.ts, consoleStdin.ts: read host variables to decide startup flags; no
 #   child process receives them.
-host_env_handover='\.\.\.process\.env|[Ee]nv:[[:space:]]*process\.env([^.A-Za-z0-9_$[]|$)|Object\.assign\(.*,[[:space:]]*process\.env([^.A-Za-z0-9_$[]|$)'
+# - hostDrivePath.ts: runs the OS's own wslpath to translate a drive path; no agent receives it.
+# - ServerBrowserContexts.ts: the preview browser M3 Code drives itself, not an agent CLI.
+# - terminal/Manager.ts: the user's own terminal; createTerminalSpawnEnv and the sanitize setting
+#   filter it before launch.
+# - agentScope.ts, shared/shell.ts: only resolve a command path against PATH; no child gets the env.
+# - maintenanceResolver.ts: npm/pnpm/bun update lookups need the host's registry, proxy and auth
+#   configuration, exactly as the provider updater runs them.
+# - ClaudeSkills.ts: reads CLAUDE_CONFIG_DIR to find skill files; no child process is spawned.
+# - ClaudeProvider, ClaudeHome, antigravityAuthSupport, CodexTextGeneration, cursor textGeneration,
+#   OpenCodeServerOwner, AcpRegistrySupport: fallbacks for callers that pass no env; every driver
+#   passes mergeProviderInstanceEnvironment's sanitized result.
+whole_name='([^.A-Za-z0-9_$[]|$)'
+host_env_handover='\.\.\.process\.env|[Ee]nv:[[:space:]]*process\.env'"$whole_name"
+host_env_handover+='|Object\.assign\(.*,[[:space:]]*process\.env'"$whole_name"
+host_env_handover+='|\.\.\.\(yield\*[[:space:]]*HostProcess\.Environment\)'
+host_env_handover+='|[Ee]nv:[[:space:]]*yield\*[[:space:]]*HostProcess\.Environment'
+host_env_handover+='|\?\?[[:space:]]*(process\.env|hostEnvironment)'"$whole_name"
 env_handover_matches="$(source_matches "$host_env_handover" "${shipped_paths[@]}")" || exit 2
 unreviewed_env_spreads="$(printf '%s\n' "$env_handover_matches" \
   | grep -v '^$' \

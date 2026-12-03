@@ -53,6 +53,7 @@ import {
   spawnAndCollect,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
+import { sanitizeHostEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import {
@@ -883,6 +884,9 @@ export const resolveCodexAppServerArgs = Effect.fn("resolveCodexAppServerArgs")(
   return codexAppServerArgs(input.launchArgs, version);
 });
 
+const codexProbeEnvironment = (environment: NodeJS.ProcessEnv | undefined) =>
+  providerProbeEnvironment(environment ?? sanitizeHostEnvironment(process.env));
+
 export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(function* (input: {
   readonly binaryPath: string;
   readonly homePath?: string;
@@ -892,7 +896,7 @@ export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(functi
 }) {
   const { client } = yield* withCodexAppServerClient({
     ...input,
-    environment: providerProbeEnvironment(input.environment ?? process.env),
+    environment: codexProbeEnvironment(input.environment),
   });
   const skillsResponse = yield* client.request("skills/list", { cwds: [input.cwd] });
   return parseCodexSkillsListResponse(skillsResponse, input.cwd);
@@ -933,7 +937,7 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
       binaryPath: input.binaryPath,
       ...(input.homePath !== undefined ? { homePath: input.homePath } : {}),
       ...(input.launchArgs !== undefined ? { launchArgs: input.launchArgs } : {}),
-      environment: providerProbeEnvironment(input.environment ?? process.env),
+      environment: codexProbeEnvironment(input.environment),
     };
     // Retire helpers for a previous binary, home, credentials, or launch options.
     const stale = Array.from(yield* RcMap.keys(helpers)).filter(
@@ -978,7 +982,7 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
 }) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!input.codexSettings.enabled) return undefined;
-  const resolvedEnvironment = providerProbeEnvironment(input.environment ?? process.env);
+  const resolvedEnvironment = codexProbeEnvironment(input.environment);
   const probeTimeoutMs = resolveProviderProbeTimeoutMs(
     "codex",
     CODEX_AUTH_PROBE_TIMEOUT_MS,
@@ -1184,7 +1188,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   ServerSettingsError,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
-  const resolvedEnvironment = providerProbeEnvironment(environment ?? process.env);
+  const resolvedEnvironment = codexProbeEnvironment(environment);
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const emptyModels = emptyCodexModelsFromSettings(codexSettings);
 
