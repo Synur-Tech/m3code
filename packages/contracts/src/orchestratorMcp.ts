@@ -6,7 +6,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
   EnvironmentId,
-  GitRefName,
+  GitBranchName,
   IsoDateTime,
   MessageId,
   NodeId,
@@ -709,7 +709,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   interactionMode: Schema.optional(ProviderInteractionMode),
   /** The checkout the thread works in here, already prepared. Omit for the project root. */
   worktreePath: Schema.optional(TrimmedNonEmptyString),
-  branch: Schema.optional(GitRefName),
+  branch: Schema.optional(GitBranchName),
   /**
    * The thread's git work, uploaded with t3_attachment_prepare_upload: a
    * bundle of its branch and working tree. It lands in a new worktree here,
@@ -718,7 +718,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   bundle: Schema.optional(
     Schema.Struct({
       attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-      branch: Schema.NullOr(GitRefName),
+      branch: Schema.NullOr(GitBranchName),
       tip: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
       snapshot: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
     }),

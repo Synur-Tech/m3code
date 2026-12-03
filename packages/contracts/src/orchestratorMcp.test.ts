@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import {
@@ -33,6 +34,25 @@ describe("orchestrator MCP contracts", () => {
     const unicodeWhitespaceOnly = { branch: "\u00a0" };
     expect(Schema.encodeSync(schema)(unicodeWhitespaceOnly)).toEqual(unicodeWhitespaceOnly);
     expect(Schema.decodeSync(schema)(unicodeWhitespaceOnly)).toEqual(unicodeWhitespaceOnly);
+  });
+
+  it("refuses thread import branch names git would read as an option or reject", () => {
+    const schema = Schema.Struct({
+      branch: OrchestratorMcpThreadImportInput.fields.branch,
+      bundle: OrchestratorMcpThreadImportInput.fields.bundle,
+    });
+    const decode = Schema.decodeUnknownExit(schema);
+    const bundle = (branch: string) => ({
+      attachmentId: "bundle",
+      branch,
+      tip: "a".repeat(40),
+      snapshot: "b".repeat(40),
+    });
+    for (const branch of ["--orphan=main", "-b", "../main", "a..b", "a/.hidden", "topic.lock"]) {
+      expect(Exit.isFailure(decode({ branch })), branch).toBe(true);
+      expect(Exit.isFailure(decode({ bundle: bundle(branch) })), branch).toBe(true);
+    }
+    expect(Exit.isSuccess(decode({ branch: "fix/login", bundle: bundle("fix/login") }))).toBe(true);
   });
 
   it("decodes cross-provider delegated task requests and durable results", () => {

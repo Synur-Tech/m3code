@@ -97,6 +97,14 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - A full-access agent can do whatever the user can. Prompt injection that stays
   within the agent's mode is the provider's concern; one that lets it act above
   that mode is in scope (see 3).
+- A linked environment allowed to start threads here can move one here, and
+  the move brings its branch: it creates a local branch of the name it sends
+  in the project's repository, or moves an existing one forward to the sent
+  tip. The name must be one `git check-ref-format --branch` accepts, so it
+  never reads as an option. It is a finding when an import writes any other
+  ref besides its own temporary `refs/t3code/handoff/` refs, rewinds or
+  rewrites a branch, moves one checked out elsewhere, or leaves a branch moved
+  after the import fails.
 - A compromised relay signing key can mint for linked environments. That is
   the stated trust assumption; device approval is the mitigation.
 - `T3CODE_DEV_AUTH_TOKEN` and dev startup URLs are administrative by design and

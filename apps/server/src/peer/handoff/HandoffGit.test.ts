@@ -593,4 +593,70 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
       }),
     ),
   );
+
+  it.effect("refuses a branch name git would read as an option, and touches nothing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h8", outDir });
+        const branchesBefore = yield* sh(box, ["for-each-ref", "refs/heads"]);
+        const worktree = path.join(root, "box-worktree");
+
+        for (const branch of ["--orphan=main", "-b", "a..b", "@"]) {
+          const refused = yield* handoff
+            .apply({
+              repoRoot: box,
+              worktreePath: worktree,
+              handoffId: "h8",
+              bundlePath: packed.bundlePath,
+              branch,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+            })
+            .pipe(Effect.flip);
+          assert.equal(refused._tag, "HandoffGitStepError");
+          assert.include(refused.message, "branch name");
+        }
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/heads"]), branchesBefore);
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/t3code"]), "");
+        assert.isFalse(yield* fileSystem.exists(worktree));
+      }),
+    ),
+  );
+
+  it.effect("deletes a branch it created when a later step fails", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h9", outDir });
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/heads/fix/login"]), "");
+
+        // The worktree path is taken, so the apply fails after it created the branch.
+        const taken = path.join(root, "taken");
+        yield* fileSystem.makeDirectory(taken);
+        const failed = yield* handoff
+          .apply({
+            repoRoot: box,
+            worktreePath: taken,
+            handoffId: "h9",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+          })
+          .pipe(Effect.flip);
+        assert.equal(failed._tag, "HandoffGitStepError");
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/heads/fix/login"]), "");
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/t3code"]), "");
+      }),
+    ),
+  );
 });

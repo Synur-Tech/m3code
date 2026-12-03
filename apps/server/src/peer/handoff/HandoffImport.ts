@@ -16,6 +16,7 @@ import type * as ThreadImportService from "../../orchestration-v2/ThreadImportSe
 import * as ServerSettings from "../../serverSettings.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
+import { handoffWorktreeFallbackPath, handoffWorktreeName } from "./handoffWorktreeName.ts";
 
 /**
  * The checkout a handed-off thread works in here: its bundle, uploaded as a
@@ -81,16 +82,16 @@ const make = Effect.gen(function* () {
           "This environment's worktree location is not usable. Fix it in Settings → Storage.",
       });
     }
-    // Thread worktree paths are stored trimmed, so the folder must not end in whitespace the branch
-    // keeps. A branch like "\u00a0.\u00a0" trims to ".", which would name the parent itself.
-    const trimmed = (input.bundle.branch ?? "").replace(/\//g, "-").trim();
-    const name = trimmed === "" || trimmed === "." ? `handoff-${input.handoffId}` : trimmed;
-    const preferred = path.join(parent, path.basename(input.repoRoot), name);
+    const preferred = path.join(
+      parent,
+      path.basename(input.repoRoot),
+      handoffWorktreeName(input.bundle.branch, input.handoffId),
+    );
     // An earlier move of the same branch may still have its checkout there.
     const worktreePath = (yield* fileSystem
       .exists(preferred)
       .pipe(Effect.orElseSucceed(() => true)))
-      ? `${preferred}-${input.handoffId.slice(0, 8)}`
+      ? handoffWorktreeFallbackPath(preferred, input.handoffId)
       : preferred;
     const applied = yield* git
       .apply({

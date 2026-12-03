@@ -1,3 +1,4 @@
+import { isValidGitBranchName } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -332,6 +333,12 @@ const make = Effect.gen(function* () {
       Effect.forEach(undo.toReversed(), (step) => step, { discard: true }),
     );
     return yield* Effect.gen(function* () {
+      if (input.branch !== null && !isValidGitBranchName(input.branch)) {
+        return yield* new HandoffGitStepError({
+          step: "branch",
+          detail: "The handed-off branch name is not one Git accepts.",
+        });
+      }
       // The bundle builds on commits the remote has; fetch them if missing.
       if (!(yield* ok(input.repoRoot, ["bundle", "verify", input.bundlePath]))) {
         yield* git(input.repoRoot, ["fetch", "--quiet", "origin"], { allowNonZeroExit: true });
@@ -403,15 +410,15 @@ const make = Effect.gen(function* () {
       }
       // Registered first: a failing post-checkout hook leaves the worktree behind.
       undo.push(
-        git(input.repoRoot, ["worktree", "remove", "--force", input.worktreePath]).pipe(
+        git(input.repoRoot, ["worktree", "remove", "--force", "--", input.worktreePath]).pipe(
           Effect.ignore,
         ),
       );
       yield* git(input.repoRoot, [
         ...NO_HOOKS,
         ...(branch === null
-          ? ["worktree", "add", "--detach", input.worktreePath, input.tip]
-          : ["worktree", "add", input.worktreePath, branch]),
+          ? ["worktree", "add", "--detach", "--", input.worktreePath, input.tip]
+          : ["worktree", "add", "--", input.worktreePath, branch]),
       ]);
       // The working tree as it was, untracked files included, then the
       // index back on the tip so the changes show as uncommitted.
