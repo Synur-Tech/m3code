@@ -47,12 +47,15 @@ const embeddedIpv4 = (hextets: readonly number[]): string | null => {
 
 const isSiteLocalIpv6 = (hextets: readonly number[]) => ((hextets[0] ?? 0) & 0xffc0) === 0xfec0;
 
+/** RFC 8215 local-use NAT64 (`64:ff9b:1::/48`) translates only inside a private network. */
+const isLocalUseNat64 = (hextets: readonly number[]) => startsWith(hextets, [0x64, 0xff9b, 1]);
+
 const isInternalIpv6Host = (hostname: string): boolean => {
   if (!normalizeHostname(hostname).includes(":")) return false;
   const hextets = ipv6Hextets(hostname);
   // Nothing routable is spelled with a colon yet refused by the URL parser.
   if (hextets === null) return true;
-  if (isSiteLocalIpv6(hextets)) return true;
+  if (isSiteLocalIpv6(hextets) || isLocalUseNat64(hextets)) return true;
   const ipv4 = embeddedIpv4(hextets);
   return ipv4 !== null && isInternalNetworkHost(ipv4);
 };

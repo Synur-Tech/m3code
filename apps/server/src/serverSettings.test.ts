@@ -2522,9 +2522,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         },
       });
 
-      const saved = yield* serverSettings.updateProjectMcpServer(project, "docs", {
-        enabled: false,
-      });
+      const saved = yield* serverSettings.updateProjectMcpServer(project, "docs", () =>
+        Effect.succeed({ enabled: false }),
+      );
 
       assert.deepStrictEqual(saved.projectSettingsOverrides[project], {
         defaultAutoPull: false,
@@ -2541,6 +2541,53 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         },
       });
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect.each(["environment", "project"] as const)(
+    "holds other settings writes while the %s MCP server is built from the settings it saves over",
+    (target) =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const project = ProjectId.make("project-app");
+        const stdio = (command: string) => ({
+          enabled: true,
+          transport: { type: "stdio" as const, command, args: [], env: [] },
+        });
+        const building = yield* Deferred.make<void>();
+        const releaseBuild = yield* Deferred.make<void>();
+        const otherWriteSaved = yield* Deferred.make<void>();
+        const build = () =>
+          Deferred.succeed(building, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseBuild)),
+            Effect.as(stdio("docs-mcp")),
+          );
+
+        const mcpWrite = yield* (
+          target === "environment"
+            ? serverSettings.updateMcpServer("docs", build)
+            : serverSettings.updateProjectMcpServer(project, "docs", build)
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(building);
+        const otherWrite = yield* serverSettings
+          .updateSettings({ mcpServers: { linear: stdio("linear-mcp") } })
+          .pipe(
+            Effect.tap(() => Deferred.succeed(otherWriteSaved, undefined)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+        yield* Effect.yieldNow;
+
+        assert.isTrue(Option.isNone(yield* Deferred.poll(otherWriteSaved)));
+        yield* Deferred.succeed(releaseBuild, undefined);
+        yield* Fiber.join(mcpWrite);
+        const saved = yield* Fiber.join(otherWrite);
+        assert.deepStrictEqual(
+          target === "environment"
+            ? saved.mcpServers.docs
+            : saved.projectSettingsOverrides[project]?.mcpServers?.docs,
+          stdio("docs-mcp"),
+        );
+        assert.deepStrictEqual(saved.mcpServers.linear, stdio("linear-mcp"));
+      }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("keeps both MCP secrets when two variables swap names", () =>

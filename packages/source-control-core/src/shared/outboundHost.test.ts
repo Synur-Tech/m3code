@@ -35,6 +35,9 @@ describe("isInternalNetworkHost", () => {
     "https://[2002:a9fe:a9fe::]",
     "https://[fec0::1]",
     "https://[feff:1::]",
+    "https://[64:ff9b:1::a00:1]",
+    "https://[64:ff9b:1::808:808]",
+    "https://[64:ff9b:1:ffff::1]",
   ])("refuses %s", (url) => {
     expect(isInternalNetworkHost(hostnameOf(url))).toBe(true);
   });

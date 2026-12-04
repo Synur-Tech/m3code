@@ -476,36 +476,37 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const update = Effect.gen(function* () {
         const { caller } = yield* check;
-        const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-        if (write !== null) {
-          yield* requireApprovedReferences(write, savedEntry(current, projectId, name), approved);
-        }
+        const requireApproved = (current: ServerSettings) =>
+          write === null
+            ? Effect.void
+            : requireApprovedReferences(write, savedEntry(current, projectId, name), approved);
         if (projectId !== undefined) {
           yield* requireProject(projectId);
-          const entry =
-            server === null
-              ? null
-              : yield* projectServerEntry(
+          const saved = yield* settings
+            .updateProjectMcpServer(projectId, name, (current) =>
+              Effect.gen(function* () {
+                yield* requireApproved(current);
+                if (server === null) return null;
+                return yield* projectServerEntry(
                   server,
                   current.projectSettingsOverrides[projectId]?.mcpServers?.[name],
                   current.mcpServers[name],
                   caller?.projectId,
                 );
-          const saved = yield* settings
-            .updateProjectMcpServer(projectId, name, entry)
-            .pipe(Effect.mapError(unavailable));
+              }),
+            )
+            .pipe(Effect.catchTag("ServerSettingsError", () => Effect.fail(unavailable())));
           return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
         }
-        const config =
-          server === null
-            ? null
-            : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
-        const patch: { readonly [key in McpServerName]: McpServerConfig | null } = {
-          [name]: config,
-        };
         const saved = yield* settings
-          .updateSettings({ mcpServers: patch })
-          .pipe(Effect.mapError(unavailable));
+          .updateMcpServer(name, (current) =>
+            Effect.gen(function* () {
+              yield* requireApproved(current);
+              if (server === null) return null;
+              return yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
+            }),
+          )
+          .pipe(Effect.catchTag("ServerSettingsError", () => Effect.fail(unavailable())));
         return mcpServersView(saved.mcpServers);
       });
       return yield* scope.thread === undefined

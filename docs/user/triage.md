@@ -8,13 +8,13 @@ Open the command palette (`Cmd/Ctrl+K`) and run **Triage an issue**. A no-projec
 
 ## In a terminal
 
-If the app won't start or in-app triage fails, run:
+If the app won't start or in-app triage fails, run (requires the [`t3` command](./install.md#command-line)):
 
 ```sh
-npx t3 triage
+t3 triage
 # Or choose a specific CLI agent and model:
-npx t3 triage --agent codex --model <model-id>
-npx t3 triage --agent antigravity
+t3 triage --agent codex --model <model-id>
+t3 triage --agent antigravity
 ```
 
 Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; T3's managed ACP runtime does not include the standalone terminal CLI).

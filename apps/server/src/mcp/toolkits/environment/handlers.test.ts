@@ -4,10 +4,14 @@ import {
   CALM_HOST_PRESSURE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  type McpServerName,
+  type McpServerProjectOverride,
   type Project,
   ProjectId,
   ProviderInstanceId,
   SecretRef,
+  type ServerSettings,
+  type ServerSettingsError,
   type ServerSettingsPatch,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -39,14 +43,59 @@ const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
 
-const layerEnvironment = (overrides: {
-  readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
-  readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
-  readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
-  readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
-  readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
-  readonly getSettings?: Settings.ServerSettingsService["Service"]["getSettings"];
-}) =>
+type SettingsService = Settings.ServerSettingsService["Service"];
+
+interface SettingsOverrides {
+  readonly updateSettings?: SettingsService["updateSettings"];
+  readonly setProjectMcpServer?: (
+    projectId: ProjectId,
+    name: McpServerName,
+    server: McpServerProjectOverride | null,
+  ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+  readonly settings?: ServerSettings;
+  readonly getSettings?: SettingsService["getSettings"];
+  /** What an MCP server write builds from under the settings write lock; `getSettings` if unset. */
+  readonly lockedSettings?: SettingsService["getSettings"];
+}
+
+const layerSettings = (overrides: SettingsOverrides) => {
+  const getSettings =
+    overrides.getSettings ?? Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS);
+  const lockedSettings = overrides.lockedSettings ?? getSettings;
+  const environmentWrites = (
+    updateSettings: SettingsService["updateSettings"],
+  ): Pick<SettingsService, "updateSettings" | "updateMcpServer"> => ({
+    updateSettings,
+    updateMcpServer: (name, build) =>
+      lockedSettings.pipe(
+        Effect.flatMap(build),
+        Effect.flatMap((server) => updateSettings({ mcpServers: { [name]: server } })),
+      ),
+  });
+  const projectWrites = (
+    setProjectMcpServer: NonNullable<SettingsOverrides["setProjectMcpServer"]>,
+  ): Pick<SettingsService, "updateProjectMcpServer"> => ({
+    updateProjectMcpServer: (id, name, build) =>
+      lockedSettings.pipe(
+        Effect.flatMap(build),
+        Effect.flatMap((server) => setProjectMcpServer(id, name, server)),
+      ),
+  });
+  return Layer.mock(Settings.ServerSettingsService)({
+    getSettings,
+    ...(overrides.updateSettings === undefined ? {} : environmentWrites(overrides.updateSettings)),
+    ...(overrides.setProjectMcpServer === undefined
+      ? {}
+      : projectWrites(overrides.setProjectMcpServer)),
+  });
+};
+
+const layerEnvironment = (
+  overrides: SettingsOverrides & {
+    readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
+    readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
+  },
+) =>
   Layer.mergeAll(
     NodeCrypto.layer,
     ThreadCommandExecutor.layer,
@@ -74,16 +123,7 @@ const layerEnvironment = (overrides: {
         capabilities: { repositoryIdentity: false },
       }),
     }),
-    Layer.mock(Settings.ServerSettingsService)({
-      getSettings:
-        overrides.getSettings ?? Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS),
-      ...(overrides.updateSettings === undefined
-        ? {}
-        : { updateSettings: overrides.updateSettings }),
-      ...(overrides.updateProjectMcpServer === undefined
-        ? {}
-        : { updateProjectMcpServer: overrides.updateProjectMcpServer }),
-    }),
+    layerSettings(overrides),
     Layer.mock(Projects.ProjectService)({
       getById: (id) =>
         id === projectId
@@ -327,7 +367,7 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
                 [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
               },
             },
-            updateProjectMcpServer: (id, name, server) =>
+            setProjectMcpServer: (id, name, server) =>
               Effect.sync(() => {
                 saved = [id, name, server];
                 return {
@@ -544,6 +584,62 @@ describe("t3_mcp_server_update naming an environment variable", () => {
       });
     }).pipe(Effect.provide(savingLayer(saves, saved)));
   });
+
+  it.effect.each([
+    ["the environment's", undefined],
+    ["a project's", projectId],
+  ] as const)(
+    "saves nothing when %s kept secret changes before the save takes the settings lock",
+    ([, target]) => {
+      const saves: Array<unknown> = [];
+      const savedAt = (authorization: string) =>
+        target === undefined
+          ? savedWithHeader(authorization)
+          : {
+              ...DEFAULT_SERVER_SETTINGS,
+              projectSettingsOverrides: {
+                [target]: { mcpServers: savedWithHeader(authorization).mcpServers },
+              },
+            };
+      const params =
+        target === undefined ? redirectKeepingHeader : { ...redirectKeepingHeader, projectId };
+      return Effect.gen(function* () {
+        const asking = asClient(true);
+        yield* update(params).pipe(asking.provide);
+        const state = Ref.getUnsafe(asking.request)!.requestState!;
+        const result = yield* update(params).pipe(
+          asClient(true, { action: "accept", state }).provide,
+        );
+        expect(result).toMatchObject({
+          code: "capability_denied",
+          message: expect.stringContaining("changed"),
+        });
+        expect(saves).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+            Layer.provideMerge(
+              layerEnvironment({
+                getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+                settings: savedAt("Bearer ${LINEAR_TOKEN}"),
+                lockedSettings: Effect.succeed(savedAt("Bearer ${AWS_SECRET_ACCESS_KEY}")),
+                updateSettings: (patch) =>
+                  Effect.sync(() => {
+                    saves.push(patch);
+                    return DEFAULT_SERVER_SETTINGS;
+                  }),
+                setProjectMcpServer: (...write) =>
+                  Effect.sync(() => {
+                    saves.push(write);
+                    return DEFAULT_SERVER_SETTINGS;
+                  }),
+              }),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect("saves nothing when the kept secret changes while the person decides", () => {
     const saves: Array<ServerSettingsPatch> = [];

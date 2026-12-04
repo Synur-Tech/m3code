@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type McpServerConfig,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -340,12 +341,21 @@ export class ServerSettingsService extends Context.Service<
       patch?: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
-    /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
-    readonly updateProjectMcpServer: (
+    /**
+     * One environment MCP server, built from the settings it is written over: no other write lands
+     * between `build` reading them and the save.
+     */
+    readonly updateMcpServer: <E, R>(
+      name: McpServerName,
+      build: (settings: ServerSettings) => Effect.Effect<McpServerConfig | null, E, R>,
+    ) => Effect.Effect<ServerSettings, E | ServerSettingsError, R>;
+
+    /** As `updateMcpServer`, for one MCP server in a project's overrides. */
+    readonly updateProjectMcpServer: <E, R>(
       projectId: ProjectId,
       name: McpServerName,
-      server: McpServerProjectOverride | null,
-    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+      build: (settings: ServerSettings) => Effect.Effect<McpServerProjectOverride | null, E, R>,
+    ) => Effect.Effect<ServerSettings, E | ServerSettingsError, R>;
 
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
@@ -383,9 +393,9 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
-  const updateTestSettings = (
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+  const updateTestSettings = <E = never, R = never>(
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, E | ServerSettingsError, R>,
+  ): Effect.Effect<ServerSettings, E | ServerSettingsError, R> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
         Effect.flatMap(update),
@@ -412,9 +422,19 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),
-    updateProjectMcpServer: (projectId, name, server) =>
+    updateMcpServer: (name, build) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
+        build(resolveTextGenerationProvider(currentSettings)).pipe(
+          Effect.map((server) =>
+            applyServerSettingsPatch(currentSettings, { mcpServers: { [name]: server } }),
+          ),
+        ),
+      ),
+    updateProjectMcpServer: (projectId, name, build) =>
+      updateTestSettings((currentSettings) =>
+        build(resolveTextGenerationProvider(currentSettings)).pipe(
+          Effect.map((server) => setProjectMcpServer(currentSettings, projectId, name, server)),
+        ),
       ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
@@ -1466,85 +1486,106 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const updateAndPersistSettings = (
+  const persistSettingsUpdate = (
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    Effect.gen(function* () {
+      const { settings: current, parseFailure } = yield* reloadSettings;
+      if (Option.isSome(parseFailure)) {
+        return yield* new ServerSettingsError({
+          settingsPath,
+          operation: "read-file",
+          cause: parseFailure.value,
+        });
+      }
+      // An older client echoes a reference as the redacted marker; restore it before vetting so
+      // a removed provider's reference is cleared below rather than restored by persistence.
+      const updated = withoutRedirectedSecrets(
+        current,
+        withEchoedSecretReferences(current, yield* update(current)),
+      );
+      // Vet before secrets: a variable the policy hides from clients is not one they removed.
+      const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
+      if (vetted._tag === "Locked") {
+        return yield* new ServerSettingsError({
+          settingsPath,
+          operation: "write-managed-setting",
+          managedSetting: vetted.path,
+          managedBy: managedPolicy?.organization,
+        });
+      }
+      const vettedProviders = managedProviders.vetWrite(current, vetted.settings);
+      if (vettedProviders._tag === "Locked") {
+        return yield* new ServerSettingsError({
+          settingsPath,
+          operation: "write-managed-setting",
+          managedSetting: vettedProviders.path,
+          managedBy: managedPolicy?.organization,
+        });
+      }
+      if (vettedProviders._tag === "Disallowed") {
+        return yield* new ServerSettingsError({
+          settingsPath,
+          operation: "use-disallowed-provider",
+          providerInstanceId: vettedProviders.instanceId,
+          providerLabel: vettedProviders.label,
+          managedBy: managedPolicy?.organization,
+        });
+      }
+      // After vetting, which can keep stored variables a policy hides from clients.
+      const persisted = yield* persistSettingsSecrets(
+        current,
+        withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
+      );
+      const next = yield* normalizeServerSettings(persisted.settings);
+      const resolved = yield* Effect.uninterruptibleMask(() =>
+        Effect.gen(function* () {
+          yield* bumpSecretWriteGeneration;
+          const rollbackSecretChanges = yield* applySettingsSecretChanges(persisted.changes);
+          const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
+          if (Exit.isFailure(materializedExit)) {
+            yield* rollbackSecretChanges;
+            return yield* Effect.failCause(materializedExit.cause);
+          }
+          const writeExit = yield* Effect.exit(writeSettingsAtomically(next));
+          if (Exit.isFailure(writeExit)) {
+            yield* rollbackSecretChanges;
+            return yield* Effect.failCause(writeExit.cause);
+          }
+          yield* Cache.set(settingsCache, cacheKey, {
+            settings: next,
+            parseFailure: Option.none(),
+          });
+          materialized = { source: next, value: toEffective(materializedExit.value) };
+          return materialized.value;
+        }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
+      );
+      yield* emitChange(resolved);
+      return resolved;
+    });
+
+  const updateAndPersistSettings = (
+    patch: ServerSettingsPatch,
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+  ) => writeSemaphore.withPermits(1)(persistSettingsUpdate(patch, update));
+
+  const updateMcpServerEntry = <Entry, E, R>(
+    build: (settings: ServerSettings) => Effect.Effect<Entry, E, R>,
+    write: (entry: Entry) => {
+      readonly patch: ServerSettingsPatch;
+      readonly apply: (current: ServerSettings) => ServerSettings;
+    },
+  ): Effect.Effect<ServerSettings, E | ServerSettingsError, R> =>
     writeSemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        const { settings: current, parseFailure } = yield* reloadSettings;
-        if (Option.isSome(parseFailure)) {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "read-file",
-            cause: parseFailure.value,
-          });
-        }
-        // An older client echoes a reference as the redacted marker; restore it before vetting so
-        // a removed provider's reference is cleared below rather than restored by persistence.
-        const updated = withoutRedirectedSecrets(
-          current,
-          withEchoedSecretReferences(current, yield* update(current)),
-        );
-        // Vet before secrets: a variable the policy hides from clients is not one they removed.
-        const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
-        if (vetted._tag === "Locked") {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "write-managed-setting",
-            managedSetting: vetted.path,
-            managedBy: managedPolicy?.organization,
-          });
-        }
-        const vettedProviders = managedProviders.vetWrite(current, vetted.settings);
-        if (vettedProviders._tag === "Locked") {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "write-managed-setting",
-            managedSetting: vettedProviders.path,
-            managedBy: managedPolicy?.organization,
-          });
-        }
-        if (vettedProviders._tag === "Disallowed") {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "use-disallowed-provider",
-            providerInstanceId: vettedProviders.instanceId,
-            providerLabel: vettedProviders.label,
-            managedBy: managedPolicy?.organization,
-          });
-        }
-        // After vetting, which can keep stored variables a policy hides from clients.
-        const persisted = yield* persistSettingsSecrets(
-          current,
-          withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
-        );
-        const next = yield* normalizeServerSettings(persisted.settings);
-        const resolved = yield* Effect.uninterruptibleMask(() =>
-          Effect.gen(function* () {
-            yield* bumpSecretWriteGeneration;
-            const rollbackSecretChanges = yield* applySettingsSecretChanges(persisted.changes);
-            const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
-            if (Exit.isFailure(materializedExit)) {
-              yield* rollbackSecretChanges;
-              return yield* Effect.failCause(materializedExit.cause);
-            }
-            const writeExit = yield* Effect.exit(writeSettingsAtomically(next));
-            if (Exit.isFailure(writeExit)) {
-              yield* rollbackSecretChanges;
-              return yield* Effect.failCause(writeExit.cause);
-            }
-            yield* Cache.set(settingsCache, cacheKey, {
-              settings: next,
-              parseFailure: Option.none(),
-            });
-            materialized = { source: next, value: toEffective(materializedExit.value) };
-            return materialized.value;
-          }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
-        );
-        yield* emitChange(resolved);
-        return resolved;
-      }),
+      reloadSettings.pipe(
+        Effect.andThen(getMaterializedSettings),
+        Effect.flatMap(build),
+        Effect.flatMap((entry) => {
+          const { patch, apply } = write(entry);
+          return persistSettingsUpdate(patch, (current) => Effect.succeed(apply(current)));
+        }),
+      ),
     );
 
   const withSettingsSnapshot: ServerSettingsService["Service"]["withSettingsSnapshot"] = (use) =>
@@ -1719,10 +1760,16 @@ const make = Effect.gen(function* () {
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),
-    updateProjectMcpServer: (projectId, name, server) =>
-      updateAndPersistSettings({}, (current) =>
-        Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
-      ),
+    updateMcpServer: (name, build) =>
+      updateMcpServerEntry(build, (server) => {
+        const patch = { mcpServers: { [name]: server } };
+        return { patch, apply: (current) => applyServerSettingsPatch(current, patch) };
+      }),
+    updateProjectMcpServer: (projectId, name, build) =>
+      updateMcpServerEntry(build, (server) => ({
+        patch: {},
+        apply: (current) => setProjectMcpServer(current, projectId, name, server),
+      })),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

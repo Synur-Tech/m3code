@@ -1,3 +1,4 @@
+import * as NodeDns from "node:dns";
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 
@@ -29,9 +30,9 @@ export const HostAddressResolver = Context.Reference<ResolveHostAddresses>(
 
 /**
  * Whether a request to `hostname` would reach this machine, a private network, or a cloud
- * metadata service, judged on its literal form and on every address it resolves to. The
- * connection does its own lookup afterwards, so a name re-pointed in between (DNS rebinding)
- * can still slip through; this narrows the window, it does not close it.
+ * metadata service, judged on its literal form and on every address it resolves to. A pre-flight
+ * for a clear refusal message: the connection resolves again, and `internalAddressRefusingLookup`
+ * is what stops a name re-pointed in between (DNS rebinding).
  */
 export const reachesInternalNetwork = (
   hostname: string,
@@ -46,3 +47,38 @@ export const reachesInternalNetwork = (
     Effect.map((addresses) => addresses.length === 0 || addresses.some(isInternalNetworkHost)),
   );
 };
+
+/** Node's `dns.lookup` asked for every address; tests swap in a fixed answer. */
+export type LookupAllAddresses = (
+  hostname: string,
+  options: NodeDns.LookupAllOptions,
+  callback: (
+    error: NodeJS.ErrnoException | null,
+    addresses: ReadonlyArray<NodeDns.LookupAddress>,
+  ) => void,
+) => void;
+
+const refusedConnection = (hostname: string): NodeJS.ErrnoException =>
+  Object.assign(new Error(`${hostname} resolves to an internal network address`), {
+    code: "ECONNREFUSED",
+  });
+
+/**
+ * A connection `lookup` that refuses a name when any address it resolves to is internal, so the
+ * address checked is the address connected to. TLS still verifies the hostname.
+ */
+export const makeInternalAddressRefusingLookup =
+  (lookupAll: LookupAllAddresses): NodeNet.LookupFunction =>
+  (hostname, options, callback) =>
+    lookupAll(hostname, { ...options, all: true }, (error, addresses) => {
+      if (error !== null) return callback(error, "");
+      const [first] = addresses;
+      if (first === undefined || addresses.some(({ address }) => isInternalNetworkHost(address))) {
+        return callback(refusedConnection(hostname), "");
+      }
+      if (options.all === true) return callback(null, [...addresses]);
+      return callback(null, first.address, first.family);
+    });
+
+/** The lookup for HTTP clients that carry a tracker credential to a user-configured host. */
+export const internalAddressRefusingLookup = makeInternalAddressRefusingLookup(NodeDns.lookup);

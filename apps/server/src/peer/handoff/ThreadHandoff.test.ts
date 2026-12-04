@@ -770,7 +770,8 @@ it.live.each(refusalReasons)("a move refused because the %s releases the source 
       const path = yield* Path.Path;
       const { root, laptopRepo, boxRepo } = yield* makeRepos;
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const boxState = path.join(root, "box-state");
+      const b = yield* serveBox(boxRepo, boxState, turns);
       const a = yield* makeLaptop(laptopRepo, turns);
       yield* linkTo(a.links, b, "full-access");
       yield* seedThread(a, laptopRepo);
@@ -809,6 +810,8 @@ it.live.each(refusalReasons)("a move refused because the %s releases the source 
       if (reason === "repository folder symlinked away") {
         expect(yield* fileSystem.readDirectory(path.join(root, "elsewhere"))).toEqual([]);
       }
+      const boxPaths = yield* ServerConfig.deriveServerPaths(boxState, undefined);
+      expect(yield* fileSystem.readDirectory(boxPaths.attachmentsDir)).toEqual([]);
       const here = yield* a.orchestrator.getThreadProjection(threadId);
       expect(here.thread.handoff).toMatchObject({ state: "failed" });
       // Released: the thread takes turns here again.

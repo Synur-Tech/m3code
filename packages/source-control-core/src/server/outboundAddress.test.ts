@@ -1,7 +1,14 @@
+import type * as NodeDns from "node:dns";
+
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { reachesInternalNetwork, type ResolveHostAddresses } from "./outboundAddress.ts";
+import {
+  makeInternalAddressRefusingLookup,
+  reachesInternalNetwork,
+  type LookupAllAddresses,
+  type ResolveHostAddresses,
+} from "./outboundAddress.ts";
 
 const resolvingTo =
   (addresses: ReadonlyArray<string>): ResolveHostAddresses =>
@@ -56,4 +63,72 @@ describe("reachesInternalNetwork", () => {
       expect(failure).toMatchObject({ _tag: "HostLookupError", hostname: "missing.example.com" });
     }),
   );
+});
+
+const systemLookupFinding =
+  (addresses: ReadonlyArray<NodeDns.LookupAddress>): LookupAllAddresses =>
+  (_hostname, _options, callback) =>
+    callback(null, addresses);
+
+const lookUp = (addresses: ReadonlyArray<NodeDns.LookupAddress>, options: NodeDns.LookupOptions) =>
+  new Promise<{
+    readonly error: NodeJS.ErrnoException | null;
+    readonly address: string | ReadonlyArray<NodeDns.LookupAddress>;
+    readonly family: number | undefined;
+  }>((resolve) =>
+    makeInternalAddressRefusingLookup(systemLookupFinding(addresses))(
+      "tracker.example.com",
+      options,
+      (error, address, family) => resolve({ error, address, family }),
+    ),
+  );
+
+const PUBLIC_ADDRESSES: ReadonlyArray<NodeDns.LookupAddress> = [
+  { address: "93.184.216.34", family: 4 },
+  { address: "2606:4700::1111", family: 6 },
+];
+
+const REBOUND_ADDRESSES: ReadonlyArray<NodeDns.LookupAddress> = [
+  { address: "93.184.216.34", family: 4 },
+  { address: "169.254.169.254", family: 4 },
+];
+
+describe("makeInternalAddressRefusingLookup", () => {
+  it.each([{ all: true }, {}])(
+    "refuses a name resolving to an internal address (%o)",
+    async (options) => {
+      const { error } = await lookUp(REBOUND_ADDRESSES, options);
+      expect(error).toMatchObject({ code: "ECONNREFUSED" });
+    },
+  );
+
+  it.each([{ all: true }, {}])("refuses a name with no addresses (%o)", async (options) => {
+    const { error } = await lookUp([], options);
+    expect(error).toMatchObject({ code: "ECONNREFUSED" });
+  });
+
+  it("passes every public address through when asked for all", async () => {
+    expect(await lookUp(PUBLIC_ADDRESSES, { all: true })).toEqual({
+      error: null,
+      address: PUBLIC_ADDRESSES,
+      family: undefined,
+    });
+  });
+
+  it("passes the first public address through when asked for one", async () => {
+    expect(await lookUp(PUBLIC_ADDRESSES, {})).toEqual({
+      error: null,
+      address: "93.184.216.34",
+      family: 4,
+    });
+  });
+
+  it("passes a resolver failure through unchanged", async () => {
+    const notFound = Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+    const failing: LookupAllAddresses = (_hostname, _options, callback) => callback(notFound, []);
+    const error = await new Promise((resolve) =>
+      makeInternalAddressRefusingLookup(failing)("missing.example.com", {}, resolve),
+    );
+    expect(error).toBe(notFound);
+  });
 });

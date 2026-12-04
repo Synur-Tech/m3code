@@ -1,3 +1,4 @@
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,6 +13,7 @@ import {
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
+import { internalAddressRefusingLookup } from "@t3tools/source-control-core/server/outboundAddress";
 
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as IssueTrackerHostLive from "./IssueTrackerHostLive.ts";
@@ -100,6 +102,15 @@ const make = Effect.gen(function* () {
   );
 });
 
+/**
+ * Standalone trackers send a saved credential to a host the user typed, so their connections
+ * resolve through a lookup that refuses internal addresses. Built-in drivers keep their own client.
+ */
+const standaloneTrackerHttpClient = NodeHttpClient.layerNodeHttpOptions({
+  lookup: internalAddressRefusingLookup,
+});
+
 export const layer = Layer.effect(IssueTrackerRegistry, make).pipe(
+  Layer.provide(standaloneTrackerHttpClient),
   Layer.provide(Layer.merge(BuiltInDrivers.layer, IssueTrackerHostLive.layer)),
 );

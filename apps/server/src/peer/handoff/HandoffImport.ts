@@ -49,78 +49,88 @@ const make = Effect.gen(function* () {
 
   const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
     "HandoffImport.applyBundle",
-  )(function* (input) {
-    if (parseThreadSegmentFromAttachmentId(input.bundle.attachmentId) !== "pending") {
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message: "The bundle must be a pending upload from t3_attachment_prepare_upload.",
+  )(
+    function* (input) {
+      if (parseThreadSegmentFromAttachmentId(input.bundle.attachmentId) !== "pending") {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The bundle must be a pending upload from t3_attachment_prepare_upload.",
+        });
+      }
+      const bundlePath = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: input.bundle.attachmentId,
       });
-    }
-    const bundlePath = resolveAttachmentPathById({
-      attachmentsDir: config.attachmentsDir,
-      attachmentId: input.bundle.attachmentId,
-    });
-    if (bundlePath === null) {
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message: "The bundle upload was not found. Upload it again.",
-      });
-    }
-    const worktreesSetting = yield* settings.getSettings.pipe(
-      Effect.map((current) => current.worktreesDirectory),
-      Effect.orElseSucceed(() => ""),
-    );
-    const parent = resolveWorktreesDirectory(
-      worktreesSetting,
-      config.worktreesDir,
-      path,
-      yield* HostProcess.HomeDirectory,
-    );
-    if (parent === null) {
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message:
-          "This environment's worktree location is not usable. Fix it in Settings → Storage.",
-      });
-    }
-    const preferred = path.join(
-      parent,
-      path.basename(input.repoRoot),
-      handoffWorktreeName(input.bundle.branch, input.handoffId),
-    );
-    // An earlier move of the same branch may still have its checkout there.
-    const worktreePath = (yield* fileSystem
-      .exists(preferred)
-      .pipe(Effect.orElseSucceed(() => true)))
-      ? handoffWorktreeFallbackPath(preferred, input.handoffId)
-      : preferred;
-    // A symlinked repository folder would let Git create the checkout somewhere else.
-    if (!(yield* isManagedWorktreePath(worktreePath))) {
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message:
-          "This repository's worktree folder leads outside the worktree location. Fix it in Settings → Storage.",
-      });
-    }
-    const applied = yield* git
-      .apply({
-        repoRoot: input.repoRoot,
+      if (bundlePath === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The bundle upload was not found. Upload it again.",
+        });
+      }
+      const worktreesSetting = yield* settings.getSettings.pipe(
+        Effect.map((current) => current.worktreesDirectory),
+        Effect.orElseSucceed(() => ""),
+      );
+      const parent = resolveWorktreesDirectory(
+        worktreesSetting,
+        config.worktreesDir,
+        path,
+        yield* HostProcess.HomeDirectory,
+      );
+      if (parent === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "This environment's worktree location is not usable. Fix it in Settings → Storage.",
+        });
+      }
+      const preferred = path.join(
+        parent,
+        path.basename(input.repoRoot),
+        handoffWorktreeName(input.bundle.branch, input.handoffId),
+      );
+      // An earlier move of the same branch may still have its checkout there.
+      const worktreePath = (yield* fileSystem
+        .exists(preferred)
+        .pipe(Effect.orElseSucceed(() => true)))
+        ? handoffWorktreeFallbackPath(preferred, input.handoffId)
+        : preferred;
+      // A symlinked repository folder would let Git create the checkout somewhere else.
+      if (!(yield* isManagedWorktreePath(worktreePath))) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "This repository's worktree folder leads outside the worktree location. Fix it in Settings → Storage.",
+        });
+      }
+      const applied = yield* git
+        .apply({
+          repoRoot: input.repoRoot,
+          worktreePath,
+          handoffId: input.handoffId,
+          bundlePath,
+          branch: input.bundle.branch,
+          tip: input.bundle.tip,
+          snapshot: input.bundle.snapshot,
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({
+                // Git setup failures occur before the imported thread is written.
+                code: "invalid_request",
+                message: error.message,
+              }),
+          ),
+        );
+      return {
         worktreePath,
-        handoffId: input.handoffId,
-        bundlePath,
-        branch: input.bundle.branch,
-        tip: input.bundle.tip,
-        snapshot: input.bundle.snapshot,
-      })
-      .pipe(
-        Effect.mapError(
-          (error) =>
-            new OrchestratorMcpFailure({
-              // Git setup failures occur before the imported thread is written.
-              code: "invalid_request",
-              message: error.message,
-            }),
-        ),
+        branch: applied.branch,
+        undo: applied.undo,
+      } satisfies ThreadImportService.ImportedWorkspace;
+    },
+    (effect, input) =>
+      effect.pipe(
         Effect.ensuring(
           deletePendingAttachment(input.bundle.attachmentId).pipe(
             Effect.provideService(ServerConfig.ServerConfig, config),
@@ -128,13 +138,8 @@ const make = Effect.gen(function* () {
             Effect.ignore,
           ),
         ),
-      );
-    return {
-      worktreePath,
-      branch: applied.branch,
-      undo: applied.undo,
-    } satisfies ThreadImportService.ImportedWorkspace;
-  });
+      ),
+  );
 
   return HandoffImport.of({ applyBundle });
 });
