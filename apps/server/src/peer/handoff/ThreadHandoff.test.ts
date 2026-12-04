@@ -763,76 +763,74 @@ const refusalMessages = {
   "repository folder symlinked away": "leads outside the worktree location",
 } satisfies Record<(typeof refusalReasons)[number], string>;
 
-it.live.each(refusalReasons)(
-  "a move refused because the %s releases the source thread",
-  (reason) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { root, laptopRepo, boxRepo } = yield* makeRepos;
-        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
-        const a = yield* makeLaptop(laptopRepo, turns);
-        yield* linkTo(a.links, b, "full-access");
-        yield* seedThread(a, laptopRepo);
-        if (reason === "branch diverged") {
-          // The box has its own commit on the branch the laptop's thread is on.
-          yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
-          yield* fileSystem.writeFileString(
-            path.join(laptopRepo, "app.ts"),
-            "export const version = 2;\n",
-          );
-          yield* git(laptopRepo, ["commit", "--quiet", "-am", "laptop fix"]);
-          yield* git(boxRepo, ["checkout", "--quiet", "-b", "fix/login"]);
-          yield* fileSystem.writeFileString(path.join(boxRepo, "box.ts"), "export const b = 1;\n");
-          yield* git(boxRepo, ["add", "."]);
-          yield* git(boxRepo, ["commit", "--quiet", "-m", "box fix"]);
-          yield* git(boxRepo, ["checkout", "--quiet", "main"]);
-        } else if (reason === "worktree unavailable") {
-          const checkoutParent = path.join(root, "blocked-checkout");
-          yield* fileSystem.writeFileString(checkoutParent, "not a directory");
-          yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
-        } else {
-          const checkoutParent = path.join(root, "checkouts");
-          yield* fileSystem.makeDirectory(checkoutParent);
-          yield* fileSystem.makeDirectory(path.join(root, "elsewhere"));
-          yield* fileSystem.symlink(
-            path.join(root, "elsewhere"),
-            path.join(checkoutParent, path.basename(boxRepo)),
-          );
-          yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
-        }
+it.live.each(refusalReasons)("a move refused because the %s releases the source thread", (reason) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      if (reason === "branch diverged") {
+        // The box has its own commit on the branch the laptop's thread is on.
+        yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(
+          path.join(laptopRepo, "app.ts"),
+          "export const version = 2;\n",
+        );
+        yield* git(laptopRepo, ["commit", "--quiet", "-am", "laptop fix"]);
+        yield* git(boxRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(path.join(boxRepo, "box.ts"), "export const b = 1;\n");
+        yield* git(boxRepo, ["add", "."]);
+        yield* git(boxRepo, ["commit", "--quiet", "-m", "box fix"]);
+        yield* git(boxRepo, ["checkout", "--quiet", "main"]);
+      } else if (reason === "worktree unavailable") {
+        const checkoutParent = path.join(root, "blocked-checkout");
+        yield* fileSystem.writeFileString(checkoutParent, "not a directory");
+        yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
+      } else {
+        const checkoutParent = path.join(root, "checkouts");
+        yield* fileSystem.makeDirectory(checkoutParent);
+        yield* fileSystem.makeDirectory(path.join(root, "elsewhere"));
+        yield* fileSystem.symlink(
+          path.join(root, "elsewhere"),
+          path.join(checkoutParent, path.basename(boxRepo)),
+        );
+        yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
+      }
 
-        const failed = yield* a.handoff
-          .start({ threadId, environmentId: box.environmentId })
-          .pipe(Effect.flip);
-        expect(failed.message).toContain(refusalMessages[reason]);
-        if (reason === "repository folder symlinked away") {
-          expect(yield* fileSystem.readDirectory(path.join(root, "elsewhere"))).toEqual([]);
-        }
-        const here = yield* a.orchestrator.getThreadProjection(threadId);
-        expect(here.thread.handoff).toMatchObject({ state: "failed" });
-        // Released: the thread takes turns here again.
-        yield* a.orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make("command:send:after-failure"),
-          threadId,
-          messageId: MessageId.make("message:after-failure"),
-          text: "Keep going here then.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-        // Nothing was created on the box.
-        expect(
-          (yield* b.orchestrator.getShellSnapshot()).threads.filter((shell) =>
-            shell.title.includes("Flaky"),
-          ),
-        ).toEqual([]);
-      }),
-    ).pipe(Effect.provide(layerTestHost)),
+      const failed = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(failed.message).toContain(refusalMessages[reason]);
+      if (reason === "repository folder symlinked away") {
+        expect(yield* fileSystem.readDirectory(path.join(root, "elsewhere"))).toEqual([]);
+      }
+      const here = yield* a.orchestrator.getThreadProjection(threadId);
+      expect(here.thread.handoff).toMatchObject({ state: "failed" });
+      // Released: the thread takes turns here again.
+      yield* a.orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:send:after-failure"),
+        threadId,
+        messageId: MessageId.make("message:after-failure"),
+        text: "Keep going here then.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      // Nothing was created on the box.
+      expect(
+        (yield* b.orchestrator.getShellSnapshot()).threads.filter((shell) =>
+          shell.title.includes("Flaky"),
+        ),
+      ).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live(

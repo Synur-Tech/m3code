@@ -550,9 +550,7 @@ describe("t3_mcp_server_update naming an environment variable", () => {
     let reads = 0;
     // The call that asks reads once; the answering call reads before asking and again to save.
     const getSettings = Effect.sync(() =>
-      savedWithHeader(
-        ++reads < 3 ? "Bearer ${LINEAR_TOKEN}" : "Bearer ${AWS_SECRET_ACCESS_KEY}",
-      ),
+      savedWithHeader(++reads < 3 ? "Bearer ${LINEAR_TOKEN}" : "Bearer ${AWS_SECRET_ACCESS_KEY}"),
     );
     return Effect.gen(function* () {
       const asking = asClient(true);

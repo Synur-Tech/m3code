@@ -1,4 +1,4 @@
-import * as NodeDns from "node:dns/promises";
+import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 
 import * as Context from "effect/Context";
@@ -17,7 +17,9 @@ export class HostLookupError extends Schema.TaggedError<HostLookupError>()("Host
 export type ResolveHostAddresses = (hostname: string) => Promise<ReadonlyArray<string>>;
 
 const resolveWithSystemLookup: ResolveHostAddresses = (hostname) =>
-  NodeDns.lookup(hostname, { all: true }).then((found) => found.map((entry) => entry.address));
+  NodeDnsPromises.lookup(hostname, { all: true }).then((found) =>
+    found.map((entry) => entry.address),
+  );
 
 /** How tracker clients resolve a hostname before sending a credential; tests swap it out. */
 export const HostAddressResolver = Context.Reference<ResolveHostAddresses>(
