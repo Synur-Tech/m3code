@@ -9,6 +9,7 @@ import {
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
   isUnknownUnionMember,
+  isValidGitBranchName,
   TrimmedNonEmptyString,
   UnknownUnionMember,
 } from "./baseSchemas.ts";
@@ -117,5 +118,46 @@ describe("ForwardCompatibleUnionArray", () => {
 
   it("fails when a known member is broken, so real bugs stay visible", () => {
     expect(() => decode([{ kind: "square", side: "wide" }])).toThrow();
+  });
+});
+
+describe("isValidGitBranchName", () => {
+  it("accepts what git check-ref-format --branch accepts", () => {
+    for (const name of ["fix/login", "topic\u00a0", "\u00a0", "a@b", "feature/x-y_z.1", "日本/ü"]) {
+      expect(isValidGitBranchName(name), name).toBe(true);
+    }
+  });
+
+  it("refuses option-like names and names git rejects", () => {
+    for (const name of [
+      "",
+      "-b",
+      "--orphan=main",
+      "@",
+      "HEAD",
+      "a..b",
+      "../main",
+      ".hidden",
+      "a/.hidden",
+      "topic.lock",
+      "topic.lock/b",
+      "topic.",
+      "topic/",
+      "/topic",
+      "a//b",
+      "a@{1}",
+      "a b",
+      "a\tb",
+      "a\u007fb",
+      "a~1",
+      "a^",
+      "a:b",
+      "a?",
+      "a*",
+      "a[b",
+      "a\\b",
+    ]) {
+      expect(isValidGitBranchName(name), JSON.stringify(name)).toBe(false);
+    }
   });
 });

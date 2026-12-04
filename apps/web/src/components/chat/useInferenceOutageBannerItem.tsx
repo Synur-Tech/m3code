@@ -97,19 +97,16 @@ export function useInferenceOutageBannerItem(
         icon: <ImageOffIcon />,
         title:
           imageGap.reason === "text-only"
-            ? gt("{model} reads text only", { model: imageGap.model })
+            ? gt`${{ model: imageGap.model }} reads text only`
             : check?.running === true
-              ? gt("Checking whether {model} reads images", { model: imageGap.model })
-              : gt("Not known whether {model} reads images", { model: imageGap.model }),
+              ? gt`Checking whether ${{ model: imageGap.model }} reads images`
+              : gt`Not known whether ${{ model: imageGap.model }} reads images`,
         description:
           imageGap.reason === "text-only"
-            ? gt("It will not see the attached image. Choose a model that reads images.")
+            ? gt`It will not see the attached image. Choose a model that reads images.`
             : check?.detail === undefined
-              ? gt("The image is sent anyway; if the model cannot read it, its server will say so.")
-              : gt(
-                  "{detail} The image is sent anyway; if the model cannot read it, its server will say so.",
-                  { detail: check.detail },
-                ),
+              ? gt`The image is sent anyway; if the model cannot read it, its server will say so.`
+              : gt`${{ detail: check.detail }} The image is sent anyway; if the model cannot read it, its server will say so.`,
         actions: (
           <>
             {imageGap.reason === "unchecked" && canCheckImages ? (
@@ -119,7 +116,7 @@ export function useInferenceOutageBannerItem(
                 disabled={check?.running === true}
                 onClick={() => void runImageCheck(imageKey!, imageGap.id, imageGap.model)}
               >
-                {check?.running === true ? gt("Checking images") : gt("Check images")}
+                {check?.running === true ? gt`Checking images` : gt`Check images`}
               </Button>
             ) : null}
             <Button size="xs" variant="ghost" onClick={onChooseModel}>
@@ -135,14 +132,8 @@ export function useInferenceOutageBannerItem(
       group: "environment",
       variant: "warning",
       icon: <CpuIcon />,
-      title: gt("{server} no longer serves {model}", {
-        server: notServed.name,
-        model: notServed.model,
-      }),
-      description: gt(
-        "It serves {models} now. Choose one of them, or check again if the model is coming back.",
-        { models: notServed.served.join(", ") },
-      ),
+      title: gt`${{ server: notServed.name }} no longer serves ${{ model: notServed.model }}`,
+      description: gt`It serves ${{ models: notServed.served.join(", ") }} now. Choose one of them, or check again if the model is coming back.`,
       actions: (
         <>
           <Button size="xs" variant="ghost" onClick={onChooseModel}>
@@ -164,11 +155,8 @@ export function useInferenceOutageBannerItem(
     group: "environment",
     variant: "warning",
     icon: <CpuIcon />,
-    title: gt("{server} is not answering", { server: outage.name }),
-    description: gt("{url}: {message} Its models are hidden until it answers again.", {
-      url: outage.baseUrl,
-      message: outage.message,
-    }),
+    title: gt`${{ server: outage.name }} is not answering`,
+    description: gt`${{ url: outage.baseUrl }}: ${{ message: outage.message }} Its models are hidden until it answers again.`,
     actions: (
       <>
         <Button

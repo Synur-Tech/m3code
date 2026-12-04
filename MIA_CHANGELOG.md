@@ -12,13 +12,16 @@ the official T3 Code mobile app keeps working against this fork's server.
   whose migrations differ from this fork's, refused to start, and offered to roll back to T3 Code.
   `T3CODE_HOME` still overrides the default. Nothing is copied from `~/.t3` (including the V1
   Local Storage import); it belongs to T3 Code. Dev database scripts refuse both live homes.
+- **The one-line installers and the npm bootstrap use `~/.m3` too**: `install.sh`, `install.ps1` and
+  `npx t3` download this fork's CLI, so they unpack it into `~/.m3/runtime` (`T3CODE_HOME` still
+  overrides). An existing `~/.t3` install gets a one-line note and is left as is; its `t3` launcher
+  in `~/.local/bin` is not replaced, since it may be T3 Code's.
 - **Desktop identity is `com.m3code.m3code`**: bundle id, Windows AppUserModelId, Electron profile
   (`m3code`, `m3code-dev`) and background service (`com.m3code.m3code.service`, `m3code.service`,
   `m3code-<domain>-<user>` task) no longer match T3 Code's, so preferences, profiles and services
   stay separate. Uninstalling M3 Code no longer removes T3 Code's profiles, preferences or service.
 - Constants live in `packages/shared/src/m3Identity.ts`; `scripts/check-fork-invariants.sh` checks
-  them after each upstream merge. Unchanged: the `install.sh` / `install.ps1` / npm bootstrap
-  installers (they still install upstream T3 Code's CLI into `~/.t3`), SSH remote hosts
+  them after each upstream merge. Unchanged: SSH remote hosts
   (`packages/ssh/src/tunnel.ts`), Linux packaging ids, `t3code://` deep links, managed-policy
   locations, and services installed by earlier M3 builds under T3 Code's labels (they cannot be
   told apart from T3 Code's own, so remove them with T3 Code's `t3 service uninstall` if needed).

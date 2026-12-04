@@ -23,6 +23,7 @@ import { type KeyboardEvent, useDeferredValue, useEffect, useId, useRef, useStat
 import { create } from "zustand";
 
 import { openCommandPalette } from "../commandPaletteBus";
+import type { DraftId } from "../composerDraftStore";
 import { connectSshEnvironment as connectSshEnvironmentAtom } from "../connection/onboarding";
 import { useAddProjectAtPath } from "../hooks/useAddProjectAtPath";
 import { cn } from "../lib/utils";
@@ -51,14 +52,26 @@ import {
 import { Input } from "./ui/input";
 import { Spinner } from "./ui/spinner";
 
-const useAddProjectDialog = create<{ open: boolean; session: number }>(() => ({
+const useAddProjectDialog = create<{
+  open: boolean;
+  session: number;
+  draftId: DraftId | null;
+}>(() => ({
   open: false,
   session: 0,
+  draftId: null,
 }));
 
-/** Opens the dialog that adds a project: pick a machine, then a folder on it. */
-export function openAddProjectDialog() {
-  useAddProjectDialog.setState((state) => ({ open: true, session: state.session + 1 }));
+/**
+ * Opens the dialog that adds a project: pick a machine, then a folder on it. A draft's project
+ * picker passes its draft, which then moves to the added project.
+ */
+export function openAddProjectDialog(options?: { readonly draftId?: DraftId | null }) {
+  useAddProjectDialog.setState((state) => ({
+    open: true,
+    session: state.session + 1,
+    draftId: options?.draftId ?? null,
+  }));
 }
 
 function closeAddProjectDialog() {
@@ -198,8 +211,9 @@ function MachineStep({
   });
 
   const openOtherSources = () => {
+    const { draftId } = useAddProjectDialog.getState();
     closeAddProjectDialog();
-    openCommandPalette({ open: "add-project" });
+    openCommandPalette({ open: "add-project", ...(draftId && { draftId }) });
   };
 
   if (connectingHost) {
@@ -273,7 +287,7 @@ function MachineStep({
                     />
                     <span className="truncate">
                       {isPrimaryEnvironment(environment) && connected
-                        ? gt("This computer")
+                        ? gt`This computer`
                         : connectionStatusText(environment.connection)}
                     </span>
                   </span>
@@ -287,9 +301,7 @@ function MachineStep({
               onClick={() => onPickSshHost(host)}
               icon={<TerminalIcon className="size-4 shrink-0" />}
               title={host.alias}
-              detail={gt("SSH · {target} · not connected yet", {
-                target: formatDesktopSshTarget(host),
-              })}
+              detail={gt`SSH · ${{ target: formatDesktopSshTarget(host) }} · not connected yet`}
             />
           ))}
           {hasDesktopBridge && sshHosts.isPending && sshHosts.data === null ? (
@@ -403,6 +415,7 @@ function FolderStep({
       rawCwd: isCurrentListing && listing ? listing.parentPath : path.trim(),
       platform: getEnvironmentBrowsePlatform(environment?.serverConfig?.environment.platform.os),
       currentProjectCwd: null,
+      draftId: useAddProjectDialog.getState().draftId,
     });
     if (added) closeAddProjectDialog();
     else setSubmitting(false);
@@ -433,15 +446,13 @@ function FolderStep({
   const body = !connected ? (
     <div className="flex items-center gap-2 text-muted-foreground text-sm">
       <Spinner size="md" />
-      {environment ? connectionStatusText(environment.connection) : gt("Connecting…")}
+      {environment ? connectionStatusText(environment.connection) : gt`Connecting…`}
     </div>
   ) : (
     <>
       <Input
         id={`${id}-path`}
-        aria-label={
-          label === null ? gt("Folder on the new machine") : gt("Folder on {label}", { label })
-        }
+        aria-label={label === null ? gt`Folder on the new machine` : gt`Folder on ${{ label }}`}
         value={path}
         onChange={(event) => {
           setPathOverride(resolvePastedPath(path, event.target.value));
@@ -473,7 +484,7 @@ function FolderStep({
           error={
             access.isPending || access.canReadFiles
               ? browse.error
-              : (access.error ?? gt("This connection cannot browse folders."))
+              : (access.error ?? gt`This connection cannot browse folders.`)
           }
           empty={listing !== null && listing.entries.length === 0}
         />
@@ -509,7 +520,7 @@ function FolderStep({
           <T>Back</T>
         </Button>
         <Button type="submit" disabled={!connected || submitting || path.trim().length === 0}>
-          {submitting ? gt("Adding…") : gt("Add project")}
+          {submitting ? gt`Adding…` : gt`Add project`}
         </Button>
       </DialogFooter>
     </form>
@@ -526,7 +537,7 @@ function FolderListStatus({
   empty: boolean;
 }) {
   const gt = useGT();
-  const message = error ?? (empty ? gt("No folders inside.") : null);
+  const message = error ?? (empty ? gt`No folders inside.` : null);
   if (!pending && message === null) return null;
   return (
     <div
@@ -536,7 +547,7 @@ function FolderListStatus({
       )}
     >
       {pending ? <Spinner size="xs" /> : null}
-      {pending ? gt("Loading…") : message}
+      {pending ? gt`Loading…` : message}
     </div>
   );
 }

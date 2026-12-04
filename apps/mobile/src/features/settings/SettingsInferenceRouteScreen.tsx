@@ -68,7 +68,7 @@ export function SettingsInferenceRouteScreen() {
     setRefreshing(false);
   };
   return (
-    <SettingsScreen title={gt("Inference")} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`Inference`} menus={[environmentMenu]}>
       <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
@@ -256,11 +256,7 @@ function ProbeFreshness(props: { readonly checkedAt: string; readonly probeInter
   const label = useSyncExternalStore(subscribe, readLabel, readLabel);
   const stale = useSyncExternalStore(subscribe, readStale, readStale);
   if (label === null) return null;
-  return stale ? (
-    <Detail warning>{gt("{label}, overdue", { label })}</Detail>
-  ) : (
-    <Detail>{label}</Detail>
-  );
+  return stale ? <Detail warning>{gt`${{ label }}, overdue`}</Detail> : <Detail>{label}</Detail>;
 }
 
 function RequestHealth(props: {
@@ -283,18 +279,17 @@ function RequestHealth(props: {
     <>
       <Detail>
         {health.reportsCachedTokens
-          ? gt("Reports cached tokens: yes")
-          : gt("Reports cached tokens: unknown")}
+          ? gt`Reports cached tokens: yes`
+          : gt`Reports cached tokens: unknown`}
       </Detail>
       {health.recentFailure ? (
         <Detail>
-          {gt("Last request {status} at {time}", {
-            status: health.recentFailure.status,
+          {gt`Last request ${{ status: health.recentFailure.status }} at ${{
             time: new Date(health.recentFailure.at).toLocaleTimeString([], {
               hour: "numeric",
               minute: "2-digit",
             }),
-          })}
+          }}`}
         </Detail>
       ) : null}
     </>

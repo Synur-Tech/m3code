@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveIssueLinkTarget } from "./issueLinks.ts";
+import { mayContainStandaloneIssueLink, resolveIssueLinkTarget } from "./issueLinks.ts";
 
 const project = (id: string, repository: string, origin?: string) =>
   ({
@@ -167,9 +167,11 @@ describe("resolveIssueLinkTarget", () => {
       tracker: IssueTrackerKind.make("vikunja"),
       displayName: "Vikunja",
       scopeNoun: "project",
-      requiresBaseUrl: true,
-      baseUrlPlaceholder: "https://vikunja.example.com",
-      credential: { label: "API token", helpUrl: null },
+      credential: {
+        label: "API token",
+        helpUrl: null,
+        fields: [{ key: "url", label: "Server URL", placeholder: "https://vikunja.example.com" }],
+      },
       connected: true,
       account: "alice",
       detail: null,
@@ -223,5 +225,16 @@ describe("resolveIssueLinkTarget", () => {
     "https://github.com/acme/web/pull/7",
   ])("leaves %s an ordinary link", (url) => {
     expect(resolveIssueLinkTarget({ url, projects })).toBeNull();
+  });
+});
+
+describe("mayContainStandaloneIssueLink", () => {
+  it.each([
+    ["[issue](https://linear.app/acme/issue/WEB-17)", true],
+    ["[issue](https://LINEAR.APP/acme/issue/WEB-17)", true],
+    ["[issue](https://linear.app:443/acme/issue/WEB-17)", true],
+    ["[issue](https://github.com/acme/web/issues/7)", false],
+  ])("classifies %s as %s", (text, expected) => {
+    expect(mayContainStandaloneIssueLink(text)).toBe(expected);
   });
 });

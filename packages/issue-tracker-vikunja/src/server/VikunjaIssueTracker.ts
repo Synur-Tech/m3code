@@ -24,24 +24,29 @@ import {
 } from "@t3tools/source-control-core/server/IssueTracker";
 
 import {
-  normalizeVikunjaBaseUrl,
   parseVikunjaIssueUrl,
   VIKUNJA_DEFAULT_HOST,
+  VIKUNJA_SERVER_URL_FIELD,
   vikunjaHostFromBaseUrl,
   vikunjaTaskUrl,
 } from "../shared/issueUrl.ts";
 import * as VikunjaApi from "./VikunjaApi.ts";
 
-const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
+export const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
   tracker: VikunjaApi.KIND,
   displayName: "Vikunja",
   host: VIKUNJA_DEFAULT_HOST,
   scopeNoun: "project",
-  requiresBaseUrl: true,
-  baseUrlPlaceholder: "https://vikunja.example.com",
   credential: {
     label: "API token",
     helpUrl: null,
+    fields: [
+      {
+        key: VIKUNJA_SERVER_URL_FIELD,
+        label: "Server URL",
+        placeholder: "https://vikunja.example.com",
+      },
+    ],
   },
 };
 
@@ -302,7 +307,7 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, VikunjaApi.Vi
               tracker: VikunjaApi.KIND,
               operation,
               reason: "unauthenticated",
-              detail: "Vikunja has no server URL configured on this server.",
+              detail: VikunjaApi.INVALID_SERVER_URL,
             }),
         ),
       );
@@ -402,16 +407,12 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, VikunjaApi.Vi
             ),
           ),
 
-      probeCredential: Effect.fn("VikunjaIssueTracker.probeCredential")(function* (token, baseUrl) {
-        const rawBaseUrl = baseUrl ?? (yield* vikunja.resolveBaseUrl()) ?? "";
-        const normalized = normalizeVikunjaBaseUrl(rawBaseUrl);
+      probeCredential: Effect.fn("VikunjaIssueTracker.probeCredential")(function* (credential) {
+        const normalized = vikunja.baseUrlOf(credential);
         if (normalized === null) {
-          return yield* failed(
-            "probeCredential",
-            "Enter a valid Vikunja server URL (for example https://vikunja.example.com).",
-          );
+          return yield* failed("probeCredential", VikunjaApi.INVALID_SERVER_URL);
         }
-        const credentials = { token, baseUrl: normalized };
+        const credentials = { token: credential.token, baseUrl: normalized };
         const [{ user }, projects] = yield* Effect.all([
           vikunja.viewer(credentials),
           vikunja.listProjects(credentials),

@@ -1,10 +1,15 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Runs the .deb install electron-updater would, without blocking.
+import * as NodeChildProcess from "node:child_process";
+
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import { AppImageUpdater, autoUpdater } from "electron-updater";
+import { AppImageUpdater, autoUpdater, DebUpdater } from "electron-updater";
+
+import * as PrivilegedDebInstall from "./privilegedDebInstall.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -26,6 +31,101 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
       ...rest,
     );
   };
+};
+
+interface DebUpdaterInternals {
+  readonly downloadedUpdateHelper: {
+    readonly file: string;
+    readonly downloadedFileInfo: unknown;
+  } | null;
+  quitAndInstallCalled: boolean;
+  readonly app: { relaunch: () => void };
+  readonly _logger: {
+    info: (message: string) => void;
+    warn: (message: string) => void;
+    error: (message: string) => void;
+  };
+  hasCommand: (cmd: string) => boolean;
+  detectPackageManager: (pms: Array<string>) => string;
+  isRunningAsRoot: () => boolean;
+  doInstall: (options: { readonly isForceRunAfter: boolean }) => boolean;
+}
+
+// DebUpdater runs pkexec/sudo and dpkg through spawnSync and a shell with the app's whole
+// environment, freezing the main thread for the whole polkit prompt and install. This runs the
+// same install asynchronously, without a shell, from system binaries and an allowlisted env.
+const runPrivilegedInBackground = (
+  updater: DebUpdaterInternals,
+  commandWithArgs: ReadonlyArray<string>,
+) =>
+  new Promise<void>((resolve, reject) => {
+    const { cmd, args } = PrivilegedDebInstall.privilegedCommand(
+      commandWithArgs,
+      updater.isRunningAsRoot(),
+    );
+    updater._logger.info(`Executing: ${cmd} with args: ${args}`);
+    const child = NodeChildProcess.spawn(cmd, args, {
+      env: PrivilegedDebInstall.privilegedEnv(process.env),
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    child.once("error", reject);
+    child.once("close", (status) => {
+      if (status === 0) return resolve();
+      updater._logger.error(stderr);
+      reject(new Error(`Command ${cmd} exited with code ${status}`));
+    });
+  });
+
+const installDebInBackground = async (
+  updater: DebUpdaterInternals,
+  isSilent: boolean,
+  isForceRunAfter: boolean,
+) => {
+  if (updater.quitAndInstallCalled) return;
+  const downloaded = updater.downloadedUpdateHelper;
+  if (downloaded == null || downloaded.downloadedFileInfo == null) {
+    throw new Error("No update filepath provided, can't quit and install");
+  }
+  if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
+    throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
+  }
+  // Only the first command is recorded: the runner never throws, so upstream's fallback never runs.
+  let install: Array<string> | undefined;
+  DebUpdater.installWithCommandRunner(
+    updater.detectPackageManager(["dpkg", "apt"]) as "dpkg" | "apt",
+    downloaded.file,
+    (commandWithArgs) => {
+      install ??= commandWithArgs;
+    },
+    updater._logger,
+  );
+  updater.quitAndInstallCalled = true;
+  try {
+    await runPrivilegedInBackground(updater, install!).catch((error) => {
+      if (install![0] !== "dpkg") throw error;
+      updater._logger.warn(String(error instanceof Error ? error.message : error));
+      updater._logger.warn(
+        "dpkg installation failed, trying to fix broken dependencies with apt-get",
+      );
+      return runPrivilegedInBackground(updater, ["apt-get", "install", "-f", "-y"]);
+    });
+  } finally {
+    updater.quitAndInstallCalled = false;
+  }
+  // The package is installed; let electron-updater's own quitAndInstall relaunch and quit.
+  updater.doInstall = function ({ isForceRunAfter }) {
+    if (isForceRunAfter) this.app.relaunch();
+    return true;
+  };
+  try {
+    (updater as unknown as DebUpdater).quitAndInstall(isSilent, isForceRunAfter);
+  } finally {
+    delete (updater as Partial<DebUpdaterInternals>).doInstall;
+  }
 };
 
 export type ElectronUpdaterFeedUrl = Parameters<AutoUpdater["setFeedURL"]>[0];
@@ -174,6 +274,19 @@ export const make = ElectronUpdater.of({
     return Effect.suspend(() => {
       const channel = autoUpdater.channel;
       if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
+      if (autoUpdater instanceof DebUpdater) {
+        const updater = autoUpdater as unknown as DebUpdaterInternals;
+        return Effect.tryPromise({
+          try: () => installDebInBackground(updater, isSilent, isForceRunAfter),
+          catch: (cause) =>
+            new ElectronUpdaterQuitAndInstallError({
+              channel,
+              isSilent,
+              isForceRunAfter,
+              cause,
+            }),
+        });
+      }
       return Effect.try({
         try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
         catch: (cause) =>

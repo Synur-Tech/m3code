@@ -5,7 +5,8 @@
 /* ─── Typography ────────────────────────────────────────────────────── */
 @theme {
   /* Tech Moca type: Saira Condensed display, Inter body, JetBrains Mono labels.
-     Keep these native family names aligned with app.config.ts. */
+     Keep these native family names aligned with app.config.ts. Sans and mono are defaults
+     only: the font preferences swap them at runtime (src/lib/fontFamilies.ts). */
   --font-sans: "Inter-Regular";
   --font-medium: "Inter-Medium";
   --font-bold: "Inter-Bold";
@@ -52,6 +53,7 @@
 /* ─── Custom utilities ──────────────────────────────────────────────── */
 @utility font-t3-medium {
   font-family: var(--font-medium);
+  font-weight: 500;
 }
 
 @utility font-t3-bold {

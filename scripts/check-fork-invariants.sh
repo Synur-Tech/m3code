@@ -26,8 +26,8 @@ if [ -n "$files" ]; then echo "Telemetry modules present:"; echo "$files"; bad=1
 
 # Runtime downloads must not come from upstream's releases: they share version numbers with this
 # fork, so `t3 service install` / `t3 update` would silently install upstream T3 Code.
-if ! grep -qE '^const CLI_RELEASE_REPOSITORY = "MiaAI-Lab/m3code";' packages/shared/src/cliRelease.ts; then
-  echo "packages/shared/src/cliRelease.ts: CLI_RELEASE_REPOSITORY must be MiaAI-Lab/m3code"; bad=1
+if ! grep -qE '^export const CLI_RELEASE_REPOSITORY = "Synur-Tech/m3code";' packages/shared/src/cliRelease.ts; then
+  echo "packages/shared/src/cliRelease.ts: CLI_RELEASE_REPOSITORY must be Synur-Tech/m3code"; bad=1
 fi
 
 # Upstream merges reintroduce `.t3` / `com.t3tools.t3code`; M3 would then open upstream T3 Code's database.
@@ -35,7 +35,7 @@ if ! grep -qE '^export const DEFAULT_HOME_DIRNAME = "\.m3";' packages/shared/src
   ! grep -qE '^export const DESKTOP_APP_ID = "com\.m3code\.m3code";' packages/shared/src/m3Identity.ts; then
   echo "packages/shared/src/m3Identity.ts: default home must be .m3 and app id com.m3code.m3code"; bad=1
 fi
-hits=$(git grep -nE '"com\.t3tools\.t3code(\.dev)?"|HomeDirectory, "\.t3"|homedir\(\), "\.t3"' -- apps/desktop/src apps/desktop/scripts apps/server/src scripts ':!*.test.*' ':!apps/server/src/policy/**' ':!scripts/npm-launcher/**' 2>/dev/null)
+hits=$(git grep -nE '"com\.t3tools\.t3code(\.dev)?"|HomeDirectory, "\.t3"|homedir\(\), "\.t3"|T3CODE_HOME:-\$HOME/\.t3|else \{ Join-Path \$HOME "\.t3" \}' -- apps/desktop/src apps/desktop/scripts apps/server/src scripts ':!*.test.*' ':!apps/server/src/policy/**' 2>/dev/null)
 if [ -n "$hits" ]; then echo "Upstream T3 Code identity in M3 code:"; echo "$hits"; bad=1; fi
 
 exit $bad

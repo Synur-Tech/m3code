@@ -27,6 +27,11 @@ const isNonBlank = Schema.makeFilter((value: string) => value.trim().length > 0,
   arbitraryConstraint: { minLength: 1 },
 });
 export const TrimmedNonEmptyString = TrimmedString.check(isNonBlank);
+// Keeps edge whitespace. Decoding from plain `String` leaves the check out of JSON Schema, so MCP
+// tool lists stay the size they were with `TrimmedNonEmptyString`.
+export const NonBlankString = Schema.String.pipe(
+  Schema.decodeTo(Schema.toType(TrimmedNonEmptyString)),
+);
 
 // Git forbids ASCII space and control characters in ref names but allows Unicode whitespace such
 // as U+00A0 and U+3000, which `String.prototype.trim` would strip from a name's edges.
@@ -60,6 +65,32 @@ export const GitRefName = Schema.String.pipe(
     }),
   ),
 ).check(isNonBlankGitRefName);
+
+const REF_SPECIAL_CHARACTERS: ReadonlySet<string> = new Set(" ~^:?*[\\");
+
+function isForbiddenRefCharacter(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return code < 0x20 || code === 0x7f || REF_SPECIAL_CHARACTERS.has(character);
+}
+
+function isValidRefComponent(component: string): boolean {
+  return component !== "" && !component.startsWith(".") && !component.endsWith(".lock");
+}
+
+/** Whether `git check-ref-format --branch` accepts `name`, so git can never read it as an option. */
+export function isValidGitBranchName(name: string): boolean {
+  if (name === "" || name === "@" || name === "HEAD" || name.startsWith("-")) return false;
+  if (name.includes("..") || name.includes("@{") || name.endsWith(".")) return false;
+  for (const character of name) {
+    if (isForbiddenRefCharacter(character)) return false;
+  }
+  return name.split("/").every(isValidRefComponent);
+}
+
+/** A local branch name another machine or an agent sent, held to what git accepts for a branch. */
+export const GitBranchName = GitRefName.check(
+  Schema.makeFilter(isValidGitBranchName, { expected: "a Git branch name" }),
+);
 
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));

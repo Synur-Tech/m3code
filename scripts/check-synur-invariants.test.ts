@@ -19,8 +19,16 @@ const compliantTree: Record<string, string> = {
     "    Schema.withDecodingDefault(Effect.succeed(true)),",
     "  ),",
     "  sanitizeProviderEnvironment: Schema.optionalKey(Schema.Boolean),",
+    "  allowOutOfWorkspaceFileReads: Schema.Boolean.pipe(",
+    "    Schema.withDecodingDefault(Effect.succeed(false)),",
+    "  ),",
+    "  allowOutOfWorkspaceFileReads: Schema.optionalKey(Schema.Boolean),",
     "",
   ].join("\n"),
+  "packages/shared/src/cliRelease.ts":
+    'export const CLI_RELEASE_REPOSITORY = "Synur-Tech/m3code";\n',
+  "apps/server/src/mcp/mcpEnvironmentReferences.ts":
+    "export const expand = (lookup: (name: string) => string | undefined) => lookup;\n",
   "apps/server/src/usage/cliproxyApi.ts": 'call("https://api.anthropic.com/api/oauth/usage");\n',
   "apps/server/src/inference/LocalEngineManager.ts":
     "spawn(a, b, { env: { ...process.env, ...env } });\n",
@@ -76,6 +84,10 @@ describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
         "",
       ].join("\n"),
       "apps/server/src/config.ts": "resolve({ env: process.env.HOME });\n",
+      "apps/server/src/paths.ts": "const path = env ?? process.env.PATH;\n",
+      "apps/server/src/feed.ts": "const id = segment.comment.id;\n",
+      "apps/server/src/ws.ts": "const flags = { otlpTracesEnabled: false };\n",
+      "apps/server/src/analytics.test.ts": 'import posthog from "posthog-js";\n',
     });
     expect(result.status, result.stdout + result.stderr).toBe(0);
   });
@@ -185,6 +197,64 @@ describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
       "sanitizeHostEnvironment",
     ],
     [
+      "out-of-workspace file reads allowed by default",
+      {
+        "packages/contracts/src/settings.ts": compliantTree[
+          "packages/contracts/src/settings.ts"
+        ]!.replace(/(allowOutOfWorkspaceFileReads[^)]*succeed\()false/, "$1true"),
+      },
+      "allowOutOfWorkspaceFileReads",
+    ],
+    [
+      "CLI releases from the upstream repository",
+      {
+        "packages/shared/src/cliRelease.ts":
+          'export const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";\n',
+      },
+      "CLI_RELEASE_REPOSITORY",
+    ],
+    [
+      "CLI releases from the previous fork's repository",
+      {
+        "packages/shared/src/cliRelease.ts":
+          'export const CLI_RELEASE_REPOSITORY = "MiaAI-Lab/m3code";\n',
+      },
+      "CLI_RELEASE_REPOSITORY",
+    ],
+    [
+      "MCP references expanded from the raw host environment",
+      {
+        "apps/server/src/mcp/mcpEnvironmentReferences.ts":
+          "const environment = yield* HostProcess.Environment;\n",
+      },
+      "mcpEnvironmentReferences.ts",
+    ],
+    [
+      "a telemetry SDK import",
+      { "apps/web/src/analytics.ts": 'import posthog from "posthog-js";\n' },
+      "telemetry",
+    ],
+    [
+      "a telemetry SDK dependency",
+      { "packages/shared/package.json": '{ "dependencies": { "@sentry/node": "1.0.0" } }\n' },
+      "@sentry/node",
+    ],
+    [
+      "a host environment fallback in an unreviewed file",
+      {
+        "apps/server/src/provider/NewProvider.ts": "spawn(cli, [], { env: env ?? process.env });\n",
+      },
+      "apps/server/src/provider/NewProvider.ts",
+    ],
+    [
+      "a HostProcess.Environment spread in an unreviewed file",
+      {
+        "apps/server/src/provider/NewProvider.ts":
+          "spawn(cli, [], { env: { ...(yield* HostProcess.Environment) } });\n",
+      },
+      "apps/server/src/provider/NewProvider.ts",
+    ],
+    [
       "a decoy settings default while the real default is unsanitized",
       {
         "packages/contracts/src/settings.ts": `${compliantTree[
@@ -226,6 +296,7 @@ describe.each(shells)("check-synur-invariants.sh under %s", (shell) => {
     expect(result.stdout).not.toContain("DEFAULT_RUNTIME_MODE");
     expect(result.stdout).not.toContain("settings.ts");
     expect(result.stdout).not.toContain("sanitizeHostEnvironment");
+    expect(result.stdout).not.toContain("CLI_RELEASE_REPOSITORY");
   });
 
   it("exits 2 when git grep cannot read a committed file", async () => {

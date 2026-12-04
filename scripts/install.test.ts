@@ -67,6 +67,49 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
   });
 });
 
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer default home", () => {
+  it.each([false, true])(
+    "installs into ~/.m3 and leaves ~/.t3 untouched (existing ~/.t3: %s)",
+    async (hasUpstreamInstall) => {
+      const root = await NodeFSP.realpath(
+        await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-default-")),
+      );
+      try {
+        const upstreamVersions = NodePath.join(root, ".t3/runtime/versions");
+        if (hasUpstreamInstall) {
+          await NodeFSP.mkdir(NodePath.join(upstreamVersions, "1.0.0"), { recursive: true });
+        }
+        const home = NodePath.join(root, ".m3");
+        const binDir = NodePath.join(root, "bin");
+        const { code, output, target } = await installOver({
+          script: "install.sh",
+          home,
+          binDir,
+          env: { HOME: root, T3CODE_HOME: undefined },
+        });
+        expect(code, output).toBe(0);
+        expect(await NodeFSP.readFile(NodePath.join(binDir, "t3"), "utf8")).toBe(
+          launcherScript(NodePath.join(target, "t3")),
+        );
+        expect(await NodeFSP.readFile(NodePath.join(home, "runtime/launchers"), "utf8")).toBe(
+          `${NodePath.join(binDir, "t3")}\n`,
+        );
+        const upstream = NodePath.join(root, ".t3");
+        const note = `M3 Code now lives in ${home}; the install in ${upstream} is left untouched.`;
+        if (hasUpstreamInstall) {
+          expect(output).toContain(note);
+          expect(await NodeFSP.readdir(upstreamVersions)).toEqual(["1.0.0"]);
+        } else {
+          expect(output).not.toContain(note);
+          expect(await NodeFSP.readdir(root)).not.toContain(".t3");
+        }
+      } finally {
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 // regression: #22490
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer channel lookup", () => {
   it.each([
@@ -80,10 +123,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
       if (failures-- > 0) return response.writeHead(504).end();
       const url = new URL(request.url ?? "/", "http://fixture");
       const body =
-        url.pathname === "/pingdotgg/t3code/releases/latest" &&
+        url.pathname === "/Synur-Tech/m3code/releases/latest" &&
         request.headers.accept === "application/json"
           ? { tag_name: "v1.2.3" }
-          : url.pathname === "/repos/pingdotgg/t3code/releases"
+          : url.pathname === "/repos/Synur-Tech/m3code/releases"
             ? { "1": nightlies, "2": [{ tag_name: `v${version}` }, { tag_name: "v1.2.3" }] }[
                 url.searchParams.get("page") ?? ""
               ]
@@ -334,6 +377,26 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
+
+  it("prints a shell-ready launcher command when another t3 runs first", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-shadow-"));
+    try {
+      const otherBin = NodePath.join(root, "old-bin");
+      const binDir = NodePath.join(root, "new bin");
+      await NodeFSP.mkdir(otherBin, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(otherBin, "t3"), "#!/bin/sh\n", { mode: 0o755 });
+      const shadowed = await installOver({
+        script: "install.sh",
+        home: NodePath.join(root, "home"),
+        binDir,
+        env: { HOME: root, PATH: `${otherBin}:${binDir}:/usr/bin:/bin` },
+      });
+      expect(shadowed.code, shadowed.output).toBe(0);
+      expect(shadowed.output).toContain(`so run '${binDir}/t3' to use this one.`);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3 command", () => {
@@ -341,7 +404,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-ps1-"));
     try {
       // Windows PowerShell 5.1 reads files as ANSI by default and expands wildcards in paths.
-      const home = NodePath.join(root, "José", ".t3");
+      const home = NodePath.join(root, "José", ".m3");
       const binDir = NodePath.join(root, "bin[t3]");
       const shim = NodePath.join(binDir, "t3.cmd");
       await NodeFSP.mkdir(binDir, { recursive: true });

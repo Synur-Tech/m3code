@@ -37,7 +37,7 @@ export function UsageLocalCompute(props: {
   const windowOptions = LOCAL_COMPUTE_WINDOWS.map((option) => ({
     value: option,
     label: option,
-    accessibilityLabel: gt("Past {window}", { window: LOCAL_COMPUTE_WINDOW_LABELS[option] }),
+    accessibilityLabel: gt`Past ${{ window: LOCAL_COMPUTE_WINDOW_LABELS[option] }}`,
   }));
   const withServers = useAtomValue(
     inferenceAtoms.environmentsWithInferenceServersAtom(
@@ -116,12 +116,10 @@ function LocalComputeGroups(props: {
     return (
       <Text className="p-4 text-center text-sm text-foreground-muted">
         {summary !== null
-          ? gt("No requests through M3 in the last {window}.", {
-              window: LOCAL_COMPUTE_WINDOW_LABELS[props.window],
-            })
+          ? gt`No requests through M3 in the last ${{ window: LOCAL_COMPUTE_WINDOW_LABELS[props.window] }}.`
           : result._tag === "Failure"
-            ? gt("This environment could not report local compute usage.")
-            : gt("Loading…")}
+            ? gt`This environment could not report local compute usage.`
+            : gt`Loading…`}
       </Text>
     );
   }

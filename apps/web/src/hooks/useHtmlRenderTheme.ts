@@ -1,7 +1,11 @@
 import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@t3tools/shared/htmlRender";
+import { useAtomMount } from "@effect/atom-react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearanceFonts";
+import { useServerConfigs } from "../state/entities";
+import { previewEnvironment } from "../state/preview";
 import {
   getStandardThemeColors,
   getThemeColorsForMode,
@@ -48,5 +52,16 @@ export function useHtmlRenderTheme() {
       sans: monospace ? monoStack : appearanceFontStack(sans, HTML_RENDER_DEFAULT_FONTS.sans),
       mono: monoStack,
     },
+  );
+}
+
+export function useThreadHtmlPreviewTheme(threadRef: ScopedThreadRef) {
+  const theme = useHtmlRenderTheme();
+  const config = useServerConfigs().get(threadRef.environmentId);
+  useAtomMount(
+    previewEnvironment.htmlPreviewTheme(
+      config?.environment.capabilities.htmlPreviewTheme === true ? threadRef : null,
+      theme,
+    ),
   );
 }

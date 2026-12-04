@@ -9,13 +9,29 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
-import { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import {
+  IssueTrackerError,
+  type IssueTrackerCredential,
+} from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import {
+  HostAddressResolver,
+  reachesInternalNetwork,
+} from "@t3tools/source-control-core/server/outboundAddress";
 
-import { normalizeVikunjaBaseUrl, VIKUNJA_KIND } from "../shared/issueUrl.ts";
+import {
+  normalizeVikunjaBaseUrl,
+  VIKUNJA_KIND,
+  VIKUNJA_SERVER_URL_FIELD,
+} from "../shared/issueUrl.ts";
 
 export const KIND = VIKUNJA_KIND;
+export const INVALID_SERVER_URL =
+  "Enter the Vikunja server's public https URL, for example https://vikunja.example.com.";
+const HOST_LOOKUP_TIMEOUT = "5 seconds";
+export const PRIVATE_SERVER_REFUSAL =
+  "The Vikunja server URL resolves to this machine or a private network, so the API token is not sent there.";
 
 const VikunjaApiConfig = Config.all({
   fallbackBaseUrl: Config.String("T3CODE_VIKUNJA_URL").pipe(Config.withDefault("")),
@@ -116,6 +132,11 @@ export class VikunjaApi extends Context.Service<
   VikunjaApi,
   {
     readonly resolveBaseUrl: () => Effect.Effect<string | null, IssueTrackerError>;
+    /**
+     * The server URL a credential is used against: its own, else the server's
+     * `T3CODE_VIKUNJA_URL`. Null when neither is a public https URL.
+     */
+    readonly baseUrlOf: (credential: IssueTrackerCredential) => string | null;
     readonly viewer: (
       credentials?: VikunjaCredentials,
     ) => Effect.Effect<{ readonly user: VikunjaUser; readonly baseUrl: string }, IssueTrackerError>;
@@ -259,16 +280,19 @@ export const make = Effect.gen(function* () {
   const config = yield* VikunjaApiConfig.pipe(Effect.orDie);
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
+  const resolveHostAddresses = yield* HostAddressResolver;
+
+  const baseUrlOf: VikunjaApi["Service"]["baseUrlOf"] = (credential) =>
+    normalizeVikunjaBaseUrl(credential.fields[VIKUNJA_SERVER_URL_FIELD] ?? config.fallbackBaseUrl);
 
   const resolveBaseUrl: VikunjaApi["Service"]["resolveBaseUrl"] = () =>
-    (host.credentials.getBaseUrl
-      ? host.credentials.getBaseUrl(KIND)
-      : Effect.succeed(Option.none<string>())
-    ).pipe(
-      Effect.map((stored) => {
-        const raw = Option.isSome(stored) ? stored.value : config.fallbackBaseUrl;
-        return normalizeVikunjaBaseUrl(raw);
-      }),
+    host.credentials.get(KIND).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => normalizeVikunjaBaseUrl(config.fallbackBaseUrl),
+          onSome: baseUrlOf,
+        }),
+      ),
     );
 
   const requireCredentials = Effect.fn("VikunjaApi.requireCredentials")(function* (
@@ -277,30 +301,16 @@ export const make = Effect.gen(function* () {
   ): Effect.fn.Return<VikunjaCredentials, IssueTrackerError> {
     if (override !== undefined) {
       const normalized = normalizeVikunjaBaseUrl(override.baseUrl);
-      if (normalized === null) {
-        return yield* fail(
-          operation,
-          "failed",
-          "Enter a valid Vikunja server URL (for example https://vikunja.example.com).",
-        );
-      }
+      if (normalized === null) return yield* fail(operation, "failed", INVALID_SERVER_URL);
       return { token: override.token, baseUrl: normalized };
     }
-    const [storedToken, baseUrl] = yield* Effect.all([
-      host.credentials.get(KIND),
-      resolveBaseUrl(),
-    ]);
-    if (Option.isNone(storedToken)) {
+    const storedCredential = yield* host.credentials.get(KIND);
+    if (Option.isNone(storedCredential)) {
       return yield* fail(operation, "unauthenticated", "Vikunja is not connected on this server.");
     }
-    if (baseUrl === null) {
-      return yield* fail(
-        operation,
-        "unauthenticated",
-        "Vikunja has no server URL configured on this server.",
-      );
-    }
-    return { token: storedToken.value, baseUrl };
+    const baseUrl = baseUrlOf(storedCredential.value);
+    if (baseUrl === null) return yield* fail(operation, "unauthenticated", INVALID_SERVER_URL);
+    return { token: storedCredential.value.token, baseUrl };
   });
 
   const requestJson = Effect.fn("VikunjaApi.requestJson")(function* <A>(input: {
@@ -335,12 +345,18 @@ export const make = Effect.gen(function* () {
         ? baseReq
         : baseReq.pipe(HttpClientRequest.bodyJsonUnsafe(input.body));
 
+    const unreachable = (cause: unknown) =>
+      fail(input.operation, "failed", `Could not reach Vikunja at ${creds.baseUrl}.`, { cause });
+    const isServerInternal = yield* reachesInternalNetwork(url.hostname, resolveHostAddresses).pipe(
+      Effect.timeout(HOST_LOOKUP_TIMEOUT),
+      Effect.mapError(unreachable),
+    );
+    if (isServerInternal) return yield* fail(input.operation, "failed", PRIVATE_SERVER_REFUSAL);
+
     const response = yield* httpClient.execute(req).pipe(
-      Effect.mapError((cause) =>
-        fail(input.operation, "failed", `Could not reach Vikunja at ${creds.baseUrl}.`, {
-          cause,
-        }),
-      ),
+      // A redirect would carry the API token to wherever it points.
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+      Effect.mapError(unreachable),
     );
 
     const headers = response.headers as Record<string, string | undefined>;
@@ -601,6 +617,7 @@ export const make = Effect.gen(function* () {
 
   return VikunjaApi.of({
     resolveBaseUrl,
+    baseUrlOf,
     viewer,
     listProjects,
     getProject,
