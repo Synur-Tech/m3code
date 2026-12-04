@@ -495,7 +495,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
                 );
               }),
             )
-            .pipe(Effect.catchTag("ServerSettingsError", () => Effect.fail(unavailable())));
+            .pipe(Effect.catchTags({ ServerSettingsError: () => Effect.fail(unavailable()) }));
           return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
         }
         const saved = yield* settings
@@ -506,7 +506,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
               return yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
             }),
           )
-          .pipe(Effect.catchTag("ServerSettingsError", () => Effect.fail(unavailable())));
+          .pipe(Effect.catchTags({ ServerSettingsError: () => Effect.fail(unavailable()) }));
         return mcpServersView(saved.mcpServers);
       });
       return yield* scope.thread === undefined
