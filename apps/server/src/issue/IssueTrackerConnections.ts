@@ -36,6 +36,9 @@ import {
 } from "./IssueTrackerHostLive.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
+/** What removing a tracker's credential needs to know of it, switched on or not. */
+type RemovableTracker = Pick<StandaloneIssueTrackerApi, "kind" | "standalone">;
+
 const sameCredential = (left: IssueTrackerCredential, right: IssueTrackerCredential) =>
   left.token === right.token &&
   Object.keys(left.fields).length === Object.keys(right.fields).length &&
@@ -74,7 +77,7 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<StandaloneIssueTrackerApi, IssueTrackerConnectionError> => {
     const found = registry.standalone.find((api) => api.kind === tracker);
     if (found !== undefined) return Effect.succeed(found);
-    const optInFlag = registry.optInFlag(tracker);
+    const optInFlag = registry.switchedOff(tracker)?.flag ?? null;
     return Effect.fail(
       new IssueTrackerConnectionError({
         tracker,
@@ -87,6 +90,16 @@ const make = Effect.gen(function* () {
     );
   };
 
+  /** A switched-off tracker still gives up its saved credentials; only connecting is refused. */
+  const requireRemovableTracker = (
+    tracker: IssueTrackerKind,
+  ): Effect.Effect<RemovableTracker, IssueTrackerConnectionError> => {
+    const switchedOff = registry.switchedOff(tracker);
+    return switchedOff === null
+      ? requireTracker(tracker)
+      : Effect.succeed({ kind: tracker, standalone: switchedOff.descriptor });
+  };
+
   /** The kind an error about no tracker in particular is filed under. */
   const anyTracker = registry.standalone[0]?.kind ?? IssueTrackerKind.make("none");
 
@@ -97,7 +110,7 @@ const make = Effect.gen(function* () {
     accountId === null ? {} : { accountId };
 
   const disconnected = (
-    api: StandaloneIssueTrackerApi,
+    api: RemovableTracker,
     accountId: IssueTrackerAccountId | null,
   ): IssueTrackerConnection => ({
     ...api.standalone,
@@ -208,7 +221,7 @@ const make = Effect.gen(function* () {
   );
 
   const disconnect = Effect.fn("IssueTrackerConnections.disconnect")(function* (
-    api: StandaloneIssueTrackerApi,
+    api: RemovableTracker,
     accountId: IssueTrackerAccountId | null,
   ) {
     yield* secrets
@@ -249,10 +262,10 @@ const make = Effect.gen(function* () {
   const connect: IssueTrackerConnections["Service"]["connect"] = Effect.fn(
     "IssueTrackerConnections.connect",
   )(function* (input) {
-    const api = yield* requireTracker(input.tracker);
     const addAccount = input.addAccount === true;
     const token = input.token;
     if (token === null) {
+      const removable = yield* requireRemovableTracker(input.tracker);
       if (addAccount) {
         return yield* new IssueTrackerConnectionError({
           tracker: input.tracker,
@@ -261,11 +274,12 @@ const make = Effect.gen(function* () {
         });
       }
       return yield* accountLock.withPermits(1)(
-        Effect.flatMap(requireAccount(api.kind, input.accountId), (existing) =>
-          disconnect(api, existing),
+        Effect.flatMap(requireAccount(removable.kind, input.accountId), (existing) =>
+          disconnect(removable, existing),
         ),
       );
     }
+    const api = yield* requireTracker(input.tracker);
     const savedFields: Readonly<Record<string, string>> = addAccount
       ? {}
       : Option.match(yield* storedCredential(api, input.accountId ?? null), {

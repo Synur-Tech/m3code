@@ -1,13 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import type {
   IssueTrackerCredential,
   StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import {
+  HostAddressResolver,
+  type ResolveHostAddresses,
+} from "@t3tools/source-control-core/server/outboundAddress";
 
 import * as JiraApi from "./JiraApi.ts";
 import * as JiraIssueTracker from "./JiraIssueTracker.ts";
@@ -56,17 +61,21 @@ interface Seen {
   readonly query: URLSearchParams;
   readonly authorization: string | undefined;
   readonly body: unknown;
+  readonly redirect: RequestRedirect | undefined;
 }
+
+const resolvesPublicly: ResolveHostAddresses = () => Promise.resolve(["104.192.141.1"]);
 
 /** Answers each request by `METHOD /path`, the way the site would. */
 function fakeJira(
   answers: Record<string, (seen: Seen) => unknown>,
   stored: IssueTrackerCredential | null = STORED,
+  resolveHostAddresses: ResolveHostAddresses = resolvesPublicly,
 ) {
   const requests: Seen[] = [];
   const http = Layer.succeed(
     HttpClient.HttpClient,
-    HttpClient.make((request) =>
+    HttpClient.make((request, _url, _signal, fiber) =>
       Effect.sync(() => {
         const url = new URL(request.url);
         for (const [key, value] of request.urlParams.params) {
@@ -80,6 +89,7 @@ function fakeJira(
           query: url.searchParams,
           authorization: request.headers.authorization,
           body: body._tag === "Uint8Array" ? JSON.parse(new TextDecoder().decode(body.body)) : null,
+          redirect: Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect,
         };
         requests.push(seen);
         const answer = answers[`${seen.method} ${seen.path}`];
@@ -109,7 +119,13 @@ function fakeJira(
         api as StandaloneIssueTrackerApi &
           Required<Pick<StandaloneIssueTrackerApi, "create" | "comment" | "update" | "setState">>,
     ),
-    Effect.provide(JiraApi.layer.pipe(Layer.provide(Layer.merge(http, host)))),
+    Effect.provide(
+      JiraApi.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(http, host, Layer.succeed(HostAddressResolver, resolveHostAddresses)),
+        ),
+      ),
+    ),
   );
   return { tracker, requests };
 }
@@ -189,6 +205,42 @@ describe("JiraIssueTracker", () => {
   ])("sends %s's credential to %s", (site, origin) => {
     expect(JiraApi.siteOrigin(site)).toBe(origin);
   });
+
+  it.effect("refuses redirects on a probe and on requests with the saved credential", () =>
+    Effect.gen(function* () {
+      const { tracker, requests } = fakeJira({
+        "GET /rest/api/3/myself": () => JULIUS,
+        "GET /rest/api/3/project/search": () => ({ values: [] }),
+        "GET /rest/api/3/issue/ENG-1": () => issue("ENG-1"),
+      });
+      const api = yield* tracker;
+      yield* api.probeCredential({
+        token: "tok_new",
+        fields: { site: "acme", email: "j@acme.test" },
+      });
+      yield* api.getIssue({ ...target, key: "ENG-1" }).pipe(Effect.ignore);
+      expect(requests.length).toBeGreaterThan(2);
+      expect(new Set(requests.map((request) => request.redirect))).toEqual(new Set(["error"]));
+    }),
+  );
+
+  it.effect("sends nothing to a site whose name resolves to a private address", () =>
+    Effect.gen(function* () {
+      const { tracker, requests } = fakeJira(
+        { "GET /rest/api/3/myself": () => JULIUS },
+        STORED,
+        () => Promise.resolve(["104.192.141.1", "10.0.0.5"]),
+      );
+      const api = yield* tracker;
+      const probed = yield* api
+        .probeCredential({ token: "tok_new", fields: { site: "acme", email: "j@acme.test" } })
+        .pipe(Effect.flip);
+      expect(probed.detail).toBe(JiraApi.PRIVATE_SITE_REFUSAL);
+      const saved = yield* api.listIssues(listInput).pipe(Effect.flip);
+      expect(saved.detail).toBe(JiraApi.PRIVATE_SITE_REFUSAL);
+      expect(requests).toHaveLength(0);
+    }),
+  );
 
   it.effect("lists a project's issues with every filter in the query", () =>
     Effect.gen(function* () {

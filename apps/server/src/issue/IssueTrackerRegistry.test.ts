@@ -12,7 +12,9 @@ describe("IssueTrackerRegistry opt-in trackers", () => {
       const defaults = yield* FeatureFlags.resolve(undefined);
       const off = IssueTrackerRegistry.optInTrackersFor(defaults);
       expect(off.switchedOn).toEqual([]);
-      expect(off.switchedOff).toEqual(new Map([[VIKUNJA_KIND, "vikunja"]]));
+      expect(off.switchedOff).toEqual(
+        new Map([[VIKUNJA_KIND, { flag: "vikunja", descriptor: VikunjaDriver.descriptor }]]),
+      );
 
       const on = IssueTrackerRegistry.optInTrackersFor(yield* FeatureFlags.resolve("vikunja"));
       expect(on.switchedOn.map((tracker) => tracker.make)).toEqual([VikunjaDriver.make]);
@@ -20,7 +22,7 @@ describe("IssueTrackerRegistry opt-in trackers", () => {
 
       const registry = IssueTrackerRegistry.fromTrackers([], off.switchedOff);
       expect(registry.get(VIKUNJA_KIND)).toBeNull();
-      expect(registry.optInFlag(VIKUNJA_KIND)).toBe("vikunja");
+      expect(registry.switchedOff(VIKUNJA_KIND)?.flag).toBe("vikunja");
     }),
   );
 });

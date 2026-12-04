@@ -32,7 +32,7 @@ import {
 } from "../shared/issueUrl.ts";
 import * as VikunjaApi from "./VikunjaApi.ts";
 
-const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
+export const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
   tracker: VikunjaApi.KIND,
   displayName: "Vikunja",
   host: VIKUNJA_DEFAULT_HOST,

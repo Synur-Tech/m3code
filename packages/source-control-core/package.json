@@ -43,6 +43,10 @@
       "types": "./src/server/IssueTracker.ts",
       "import": "./src/server/IssueTracker.ts"
     },
+    "./server/outboundAddress": {
+      "types": "./src/server/outboundAddress.ts",
+      "import": "./src/server/outboundAddress.ts"
+    },
     "./server/IssueTrackerHost": {
       "types": "./src/server/IssueTrackerHost.ts",
       "import": "./src/server/IssueTrackerHost.ts"

@@ -401,6 +401,84 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  it.effect("refuses a branch name that is a symbolic ref, and moves no branch", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h10", outDir });
+        // The tip is ahead of main, so writing through the alias would move the box's checkout.
+        yield* sh(box, ["symbolic-ref", "refs/heads/fix/login", "refs/heads/main"]);
+        const mainBefore = yield* sh(box, ["rev-parse", "main"]);
+        const worktreesBefore = yield* sh(box, ["worktree", "list", "--porcelain"]);
+        const worktree = path.join(root, "box-worktree");
+        const input = {
+          repoRoot: box,
+          worktreePath: worktree,
+          handoffId: "h10",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        };
+
+        const refused = yield* handoff.apply(input).pipe(Effect.flip);
+        assert.equal(refused._tag, "HandoffBranchSymbolicRefError");
+        assert.equal(yield* sh(box, ["rev-parse", "main"]), mainBefore);
+        assert.equal(yield* sh(box, ["symbolic-ref", "refs/heads/fix/login"]), "refs/heads/main");
+        assert.equal(yield* sh(box, ["worktree", "list", "--porcelain"]), worktreesBefore);
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/t3code"]), "");
+        assert.isFalse(yield* fileSystem.exists(worktree));
+
+        // A symbolic ref to a branch that does not exist yet would create that branch.
+        yield* sh(box, ["symbolic-ref", "refs/heads/fix/login", "refs/heads/ghost"]);
+        const dangling = yield* handoff.apply(input).pipe(Effect.flip);
+        assert.equal(dangling._tag, "HandoffBranchSymbolicRefError");
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/heads/ghost"]), "");
+        assert.isFalse(yield* fileSystem.exists(worktree));
+      }),
+    ),
+  );
+
+  it.effect("takes a forward move back only while the branch is still at the tip", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h11", outDir });
+        yield* sh(box, ["branch", "fix/login", "main"]);
+        const applied = yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: path.join(root, "box-worktree"),
+          handoffId: "h11",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+        assert.equal(yield* sh(box, ["rev-parse", "fix/login"]), packed.tip);
+
+        // Someone commits on the branch after the move; taking the move back keeps their commit.
+        const theirs = yield* sh(box, [
+          "commit-tree",
+          `${packed.tip}^{tree}`,
+          "-p",
+          packed.tip,
+          "-m",
+          "their work",
+        ]);
+        yield* sh(box, ["update-ref", "refs/heads/fix/login", theirs]);
+        yield* applied.undo;
+        assert.equal(yield* sh(box, ["rev-parse", "fix/login"]), theirs);
+      }),
+    ),
+  );
+
   it.effect("carries the whole working tree when the thread sits in a subdirectory", () =>
     Effect.scoped(
       Effect.gen(function* () {

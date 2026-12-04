@@ -14,7 +14,7 @@ import {
 import * as ServerConfig from "../../config.ts";
 import type * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
+import { makeIsManagedWorktreePath, resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import { handoffWorktreeFallbackPath, handoffWorktreeName } from "./handoffWorktreeName.ts";
 
@@ -45,6 +45,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* HandoffGit.HandoffGit;
+  const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
   const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
     "HandoffImport.applyBundle",
@@ -93,6 +94,14 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => true)))
       ? handoffWorktreeFallbackPath(preferred, input.handoffId)
       : preferred;
+    // A symlinked repository folder would let Git create the checkout somewhere else.
+    if (!(yield* isManagedWorktreePath(worktreePath))) {
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message:
+          "This repository's worktree folder leads outside the worktree location. Fix it in Settings → Storage.",
+      });
+    }
     const applied = yield* git
       .apply({
         repoRoot: input.repoRoot,

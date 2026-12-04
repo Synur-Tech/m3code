@@ -9,12 +9,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import {
   IssueTrackerError,
   type IssueTrackerCredential,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import {
+  HostAddressResolver,
+  reachesInternalNetwork,
+} from "@t3tools/source-control-core/server/outboundAddress";
 
 import {
   normalizeVikunjaBaseUrl,
@@ -25,6 +29,9 @@ import {
 export const KIND = VIKUNJA_KIND;
 export const INVALID_SERVER_URL =
   "Enter the Vikunja server's public https URL, for example https://vikunja.example.com.";
+const HOST_LOOKUP_TIMEOUT = "5 seconds";
+export const PRIVATE_SERVER_REFUSAL =
+  "The Vikunja server URL resolves to this machine or a private network, so the API token is not sent there.";
 
 const VikunjaApiConfig = Config.all({
   fallbackBaseUrl: Config.String("T3CODE_VIKUNJA_URL").pipe(Config.withDefault("")),
@@ -273,6 +280,7 @@ export const make = Effect.gen(function* () {
   const config = yield* VikunjaApiConfig.pipe(Effect.orDie);
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
+  const resolveHostAddresses = yield* HostAddressResolver;
 
   const baseUrlOf: VikunjaApi["Service"]["baseUrlOf"] = (credential) =>
     normalizeVikunjaBaseUrl(credential.fields[VIKUNJA_SERVER_URL_FIELD] ?? config.fallbackBaseUrl);
@@ -337,12 +345,18 @@ export const make = Effect.gen(function* () {
         ? baseReq
         : baseReq.pipe(HttpClientRequest.bodyJsonUnsafe(input.body));
 
+    const unreachable = (cause: unknown) =>
+      fail(input.operation, "failed", `Could not reach Vikunja at ${creds.baseUrl}.`, { cause });
+    const isServerInternal = yield* reachesInternalNetwork(url.hostname, resolveHostAddresses).pipe(
+      Effect.timeout(HOST_LOOKUP_TIMEOUT),
+      Effect.mapError(unreachable),
+    );
+    if (isServerInternal) return yield* fail(input.operation, "failed", PRIVATE_SERVER_REFUSAL);
+
     const response = yield* httpClient.execute(req).pipe(
-      Effect.mapError((cause) =>
-        fail(input.operation, "failed", `Could not reach Vikunja at ${creds.baseUrl}.`, {
-          cause,
-        }),
-      ),
+      // A redirect would carry the API token to wherever it points.
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+      Effect.mapError(unreachable),
     );
 
     const headers = response.headers as Record<string, string | undefined>;

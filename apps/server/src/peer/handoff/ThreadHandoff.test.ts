@@ -752,7 +752,18 @@ it.live("a thread still held to a limited link cannot be moved on until it is ad
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live.each(["branch diverged", "worktree unavailable"] as const)(
+const refusalReasons = [
+  "branch diverged",
+  "worktree unavailable",
+  "repository folder symlinked away",
+] as const;
+const refusalMessages = {
+  "branch diverged": "commits the handed-off work lacks",
+  "worktree unavailable": "A checkout already sits where this one would go.",
+  "repository folder symlinked away": "leads outside the worktree location",
+} satisfies Record<(typeof refusalReasons)[number], string>;
+
+it.live.each(refusalReasons)(
   "a move refused because the %s releases the source thread",
   (reason) =>
     Effect.scoped(
@@ -778,20 +789,28 @@ it.live.each(["branch diverged", "worktree unavailable"] as const)(
           yield* git(boxRepo, ["add", "."]);
           yield* git(boxRepo, ["commit", "--quiet", "-m", "box fix"]);
           yield* git(boxRepo, ["checkout", "--quiet", "main"]);
-        } else {
+        } else if (reason === "worktree unavailable") {
           const checkoutParent = path.join(root, "blocked-checkout");
           yield* fileSystem.writeFileString(checkoutParent, "not a directory");
+          yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
+        } else {
+          const checkoutParent = path.join(root, "checkouts");
+          yield* fileSystem.makeDirectory(checkoutParent);
+          yield* fileSystem.makeDirectory(path.join(root, "elsewhere"));
+          yield* fileSystem.symlink(
+            path.join(root, "elsewhere"),
+            path.join(checkoutParent, path.basename(boxRepo)),
+          );
           yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
         }
 
         const failed = yield* a.handoff
           .start({ threadId, environmentId: box.environmentId })
           .pipe(Effect.flip);
-        expect(failed.message).toContain(
-          reason === "branch diverged"
-            ? "commits the handed-off work lacks"
-            : "A checkout already sits where this one would go.",
-        );
+        expect(failed.message).toContain(refusalMessages[reason]);
+        if (reason === "repository folder symlinked away") {
+          expect(yield* fileSystem.readDirectory(path.join(root, "elsewhere"))).toEqual([]);
+        }
         const here = yield* a.orchestrator.getThreadProjection(threadId);
         expect(here.thread.handoff).toMatchObject({ state: "failed" });
         // Released: the thread takes turns here again.

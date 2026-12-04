@@ -25,6 +25,16 @@ describe("isInternalNetworkHost", () => {
     "https://[::ffff:169.254.169.254]",
     "https://2130706433",
     "https://0x7f.0.0.1",
+    "https://[::127.0.0.1]",
+    "https://[::7f00:1]",
+    "https://[::ffff:0:7f00:1]",
+    "https://[::ffff:0:127.0.0.1]",
+    "https://[64:ff9b::a00:1]",
+    "https://[64:ff9b::192.168.0.1]",
+    "https://[2002:c0a8:101::1]",
+    "https://[2002:a9fe:a9fe::]",
+    "https://[fec0::1]",
+    "https://[feff:1::]",
   ])("refuses %s", (url) => {
     expect(isInternalNetworkHost(hostnameOf(url))).toBe(true);
   });
@@ -35,7 +45,17 @@ describe("isInternalNetworkHost", () => {
     "https://172.32.0.1",
     "https://8.8.8.8",
     "https://[2606:4700::1111]",
+    "https://[::ffff:8.8.8.8]",
+    "https://[64:ff9b::808:808]",
+    "https://[2002:808:808::1]",
   ])("allows %s", (url) => {
     expect(isInternalNetworkHost(hostnameOf(url))).toBe(false);
   });
+
+  it.each(["::ffff:127.0.0.1", "10.1.2.3", "fe80::1%en0", "::ffff:0:a00:1"])(
+    "refuses the resolved address %s",
+    (address) => {
+      expect(isInternalNetworkHost(address)).toBe(true);
+    },
+  );
 });

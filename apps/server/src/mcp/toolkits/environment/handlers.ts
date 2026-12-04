@@ -111,25 +111,71 @@ interface McpServerInput {
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
-const mcpValueTexts = (value: McpValue | undefined): ReadonlyArray<string> =>
-  value === undefined
-    ? []
-    : typeof value === "string"
-      ? [value]
-      : "secretRef" in value
-        ? [value.prefix ?? ""]
-        : [];
+const savedEntry = (
+  settings: ServerSettings,
+  projectId: ProjectId | undefined,
+  name: McpServerName,
+): McpServerEntry | undefined =>
+  projectId === undefined
+    ? settings.mcpServers[name]
+    : settings.projectSettingsOverrides[projectId]?.mcpServers?.[name];
 
-const referencedByServer = (server: McpServerInput) =>
-  referencedVariableNames([
-    server.command ?? "",
-    ...(server.args ?? []),
-    ...Object.values(server.env ?? {}).flatMap(mcpValueTexts),
-    server.url ?? "",
-    ...Object.values(server.headers ?? {}).flatMap(mcpValueTexts),
-    server.oauth?.clientId ?? "",
-    ...mcpValueTexts(server.oauth?.clientSecret),
-  ]);
+/**
+ * The saved secrets a `{ stored: true }` keeps. The settings service stores each under its server,
+ * transport kind (env, header or OAuth) and name, so one carries over only on the same transport.
+ */
+function retainedSecrets(server: McpServerInput, existing: McpServerEntry | undefined) {
+  const transport = existing?.transport;
+  const sameTransport =
+    transport !== undefined && (server.command !== undefined) === (transport.type === "stdio");
+  const variables = new Map(
+    (!sameTransport ? [] : transport.type === "stdio" ? transport.env : transport.headers).flatMap(
+      (variable) =>
+        variable.sensitive && variable.value !== ""
+          ? [[variable.name, variable.value] as const]
+          : [],
+    ),
+  );
+  const oauthSecret = transport?.type === "http" ? transport.oauth?.clientSecret : undefined;
+  return {
+    variables,
+    oauthSecret:
+      oauthSecret?.sensitive === true && oauthSecret.value !== "" ? oauthSecret.value : undefined,
+  };
+}
+
+/** Each `${VAR}` the server is launched with, and the fields naming it, kept values included. */
+function environmentReferences(server: McpServerInput, existing: McpServerEntry | undefined) {
+  const retained = retainedSecrets(server, existing);
+  const text = (value: McpValue | undefined, saved: string | undefined) =>
+    value === undefined
+      ? undefined
+      : typeof value === "string"
+        ? value
+        : "secretRef" in value
+          ? (value.prefix ?? "")
+          : saved;
+  const fields: ReadonlyArray<readonly [field: string, value: string | undefined]> = [
+    ["command", server.command],
+    ...(server.args ?? []).map((arg) => ["args", arg] as const),
+    ...Object.entries(server.env ?? {}).map(
+      ([name, value]) => [`env.${name}`, text(value, retained.variables.get(name))] as const,
+    ),
+    ["url", server.url],
+    ...Object.entries(server.headers ?? {}).map(
+      ([name, value]) => [`headers.${name}`, text(value, retained.variables.get(name))] as const,
+    ),
+    ["oauth.clientId", server.oauth?.clientId],
+    ["oauth.clientSecret", text(server.oauth?.clientSecret, retained.oauthSecret)],
+  ];
+  const references = new Map<string, Set<string>>();
+  for (const [field, value] of fields) {
+    for (const name of referencedVariableNames([value ?? ""])) {
+      references.set(name, (references.get(name) ?? new Set<string>()).add(field));
+    }
+  }
+  return [...references].map(([name, named]) => ({ name, fields: [...named] }));
+}
 
 const ENVIRONMENT_REFERENCES_KEY = "mcp-environment-references";
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -144,34 +190,71 @@ const ENVIRONMENT_REFERENCES_REFUSED = {
   asked: "Waiting for approval.",
 } satisfies Record<Exclude<McpClientInput.Approval, "accepted">, string>;
 
+interface McpServerWrite {
+  readonly projectId: ProjectId | undefined;
+  readonly name: McpServerName;
+  readonly server: McpServerInput;
+}
+
 /**
- * A `${VAR}` hands the server a variable from this machine's environment, so an agent's write
- * naming one waits for the person. The approval is for this exact write.
+ * What an approval is for: this exact write and, by field, the variables it hands the server,
+ * kept secrets included. Secret values stay out: the state goes back to the agent.
  */
-const approveEnvironmentReferences = Effect.fn("EnvironmentToolkit.approveEnvironmentReferences")(
-  function* (write: {
-    readonly projectId: ProjectId | undefined;
-    readonly name: McpServerName;
-    readonly server: McpServerInput;
-  }) {
-    const variables = referencedByServer(write.server);
+const environmentReferenceRequest = Effect.fn("EnvironmentToolkit.environmentReferenceRequest")(
+  function* (write: McpServerWrite, existing: McpServerEntry | undefined) {
+    const references = environmentReferences(write.server, existing);
     const target = write.server.command ?? write.server.url;
     // Without either, the write is refused as invalid before anything is saved.
-    if (variables.length === 0 || target === undefined) return;
+    if (references.length === 0 || target === undefined) return undefined;
     const digester = yield* Digest.Digest;
-    const encoded = yield* encodeJsonString(write).pipe(Effect.mapError(unavailable));
+    const encoded = yield* encodeJsonString({ ...write, references }).pipe(
+      Effect.mapError(unavailable),
+    );
     const state = yield* digester
       .digest(Digest.sha256, new TextEncoder().encode(encoded))
       .pipe(Effect.map(Hex.encode), Effect.mapError(unavailable));
+    const named = references.map(({ name, fields }) => `${name} (${fields.join(", ")})`);
+    return {
+      state,
+      message: `Let the agent save MCP server "${write.name}" (${target}) with this machine's ${named.length === 1 ? "environment variable" : "environment variables"} ${named.join(", ")}? The values go to that server.`,
+    };
+  },
+);
+
+/**
+ * A `${VAR}` hands the server a variable from this machine's environment, so an agent's write
+ * naming one waits for the person. Returns the state approved, which the save must still match.
+ */
+const approveEnvironmentReferences = Effect.fn("EnvironmentToolkit.approveEnvironmentReferences")(
+  function* (write: McpServerWrite, existing: McpServerEntry | undefined) {
+    const request = yield* environmentReferenceRequest(write, existing);
+    if (request === undefined) return undefined;
     const answer = yield* McpClientInput.askApproval({
       key: ENVIRONMENT_REFERENCES_KEY,
-      state,
-      message: `Let the agent save MCP server "${write.name}" (${target}) with this machine's ${variables.length === 1 ? "environment variable" : "environment variables"} ${variables.join(", ")}? The values go to that server.`,
+      state: request.state,
+      message: request.message,
     });
-    if (answer === "accepted") return;
+    if (answer === "accepted") return request.state;
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message: ENVIRONMENT_REFERENCES_REFUSED[answer],
+    });
+  },
+);
+
+/** The saved server may change while the person decides; its kept secrets must be as approved. */
+const requireApprovedReferences = Effect.fn("EnvironmentToolkit.requireApprovedReferences")(
+  function* (
+    write: McpServerWrite,
+    existing: McpServerEntry | undefined,
+    approved: string | undefined,
+  ) {
+    const request = yield* environmentReferenceRequest(write, existing);
+    if (request?.state === approved) return;
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message:
+        "The saved MCP server changed while this waited for approval. Nothing was saved. Call again.",
     });
   },
 );
@@ -196,19 +279,11 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   const entries = Object.entries(
     (server.command === undefined ? server.headers : server.env) ?? {},
   );
-  // Keys are stored per transport (env or header), so one survives only on the same transport.
-  const transport = existing?.transport;
-  const sameTransport =
-    transport !== undefined && (server.command !== undefined) === (transport.type === "stdio");
-  const stored = new Set(
-    (!sameTransport ? [] : transport.type === "stdio" ? transport.env : transport.headers).flatMap(
-      (variable) => (variable.sensitive && variable.value !== "" ? [variable.name] : []),
-    ),
-  );
+  const retained = retainedSecrets(server, existing);
   // Checked before any secretRef is used: each one is good for a single save.
   for (const [name, value] of entries) {
     if (typeof value === "string") continue;
-    if ("stored" in value && !stored.has(name)) {
+    if ("stored" in value && !retained.variables.has(name)) {
       return yield* invalid(`No secret is stored for ${name}.`);
     }
     if ("secretRef" in value && projectId === undefined) {
@@ -216,12 +291,8 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
     }
   }
   const oauthSecret = server.oauth?.clientSecret;
-  const storedOAuthSecret =
-    transport?.type === "http" &&
-    transport.oauth?.clientSecret?.sensitive === true &&
-    transport.oauth.clientSecret.value !== "";
   if (oauthSecret !== undefined && typeof oauthSecret !== "string") {
-    if ("stored" in oauthSecret && !storedOAuthSecret) {
+    if ("stored" in oauthSecret && retained.oauthSecret === undefined) {
       return yield* invalid("No OAuth client secret is stored for this server.");
     }
     if ("secretRef" in oauthSecret && projectId === undefined) {
@@ -394,13 +465,21 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   ),
   t3_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>
     Effect.gen(function* () {
-      if (server !== null) yield* approveEnvironmentReferences({ projectId, name, server });
+      const write = server === null ? null : { projectId, name, server };
+      const { settings } = yield* access;
+      const before = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      const approved =
+        write === null
+          ? undefined
+          : yield* approveEnvironmentReferences(write, savedEntry(before, projectId, name));
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const update = Effect.gen(function* () {
         const { caller } = yield* check;
-        const { settings } = yield* access;
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (write !== null) {
+          yield* requireApprovedReferences(write, savedEntry(current, projectId, name), approved);
+        }
         if (projectId !== undefined) {
           yield* requireProject(projectId);
           const entry =

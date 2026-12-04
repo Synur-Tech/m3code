@@ -597,14 +597,16 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
           }),
       ),
     );
-    if (!canonicalFile) {
-      // A link out of the root gets the single-file grant an absolute path would.
+    const allowsOutOfWorkspaceFileReads = yield* makeAllowsOutOfWorkspaceFileReads;
+    // As in WorkspaceFileSystem, a link out of the root is read only when out-of-workspace
+    // reads are on, and then gets the single-file grant an absolute path would.
+    if (!canonicalFile && (yield* allowsOutOfWorkspaceFileReads())) {
       const linkedFile = yield* resolveCanonicalFile(resolved.absolutePath).pipe(
         Effect.mapError(
           (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
         ),
       );
-      if (linkedFile && (yield* isAllowedByWorkspacePolicy(linkedFile))) {
+      if (linkedFile) {
         return yield* finalizeAbsoluteMediaFileAsset({
           ...input,
           requestedPath: linkedFile,

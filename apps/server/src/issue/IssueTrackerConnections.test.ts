@@ -73,6 +73,11 @@ const vikunjaTracker = {
   },
 } as unknown as StandaloneIssueTrackerApi;
 
+const vikunjaSwitchedOff = IssueTrackerRegistry.fromTrackers(
+  [],
+  new Map([[VIKUNJA, { flag: "vikunja", descriptor: vikunjaTracker.standalone }]]),
+);
+
 function vikunjaConnectionsLayer(
   secrets: Map<string, string>,
   registry = IssueTrackerRegistry.fromTrackers([vikunjaTracker]),
@@ -107,7 +112,6 @@ function vikunjaConnectionsLayer(
 describe("IssueTrackerConnections", () => {
   it.effect("refuses a switched-off tracker and leaves its saved credential in place", () => {
     const secrets = new Map([[FIRST_TOKEN, "saved-vikunja-credential"]]);
-    const switchedOff = IssueTrackerRegistry.fromTrackers([], new Map([[VIKUNJA, "vikunja"]]));
     return Effect.gen(function* () {
       const connections = yield* IssueTrackerConnections.IssueTrackerConnections;
       expect((yield* connections.list).trackers).toEqual([]);
@@ -117,7 +121,20 @@ describe("IssueTrackerConnections", () => {
       expect(refusal).toMatchObject({ tracker: VIKUNJA, reason: "unknown-tracker" });
       expect(refusal.detail).toContain("Add vikunja to T3CODE_FEATURE_FLAGS");
       expect(Object.fromEntries(secrets)).toEqual({ [FIRST_TOKEN]: "saved-vikunja-credential" });
-    }).pipe(Effect.provide(vikunjaConnectionsLayer(secrets, switchedOff)));
+    }).pipe(Effect.provide(vikunjaConnectionsLayer(secrets, vikunjaSwitchedOff)));
+  });
+
+  it.effect("removes a switched-off tracker's saved credential", () => {
+    const secrets = new Map([
+      [FIRST_TOKEN, "saved-vikunja-credential"],
+      [FIRST_BASE_URL, "https://v.io"],
+    ]);
+    return Effect.gen(function* () {
+      const connections = yield* IssueTrackerConnections.IssueTrackerConnections;
+      const removed = yield* connections.connect({ tracker: VIKUNJA, token: null });
+      expect(removed).toMatchObject({ tracker: VIKUNJA, displayName: "Vikunja", connected: false });
+      expect(Object.fromEntries(secrets)).toEqual({});
+    }).pipe(Effect.provide(vikunjaConnectionsLayer(secrets, vikunjaSwitchedOff)));
   });
 
   it.effect("keeps each account's key and bindings apart, and no key past its account", () => {

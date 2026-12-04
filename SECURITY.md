@@ -115,6 +115,14 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   a request starts a different task, runs without a signature the task
   requires, or has its values treated as anything but untrusted data. Tokens in
   or around the request remain covered by 6.
+- Jira and Vikunja requests carry a saved token, so before each one the server
+  resolves the site's name and refuses it when the name or any address it
+  resolves to is this machine, a private or link-local network, or a cloud
+  metadata service; redirects are never followed. The connection then resolves
+  the name again, so a DNS answer that changes in between (DNS rebinding) can
+  still steer a request inward. That window is known. It is a finding when a
+  token reaches such an address without a changed DNS answer, or follows a
+  redirect.
 - The machine owner's own configuration. Whoever sets a provider's launch
   arguments, an environment variable, a binary path, or the endpoint or file T3
   Code points at already holds the OS account, so a value weakening their own

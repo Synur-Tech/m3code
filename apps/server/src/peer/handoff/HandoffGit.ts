@@ -68,6 +68,16 @@ export class HandoffBranchCheckedOutError extends Schema.TaggedError<HandoffBran
   }
 }
 
+/** The branch name here is a symbolic ref, so writing it would move the branch it points at. */
+export class HandoffBranchSymbolicRefError extends Schema.TaggedError<HandoffBranchSymbolicRefError>()(
+  "HandoffBranchSymbolicRefError",
+  { branch: Schema.String },
+) {
+  override get message(): string {
+    return `${this.branch} here is a symbolic ref to another branch. Remove it or hand off from a different branch.`;
+  }
+}
+
 /** The branch here has commits the handed-off work lacks. */
 export class HandoffBranchDivergedError extends Schema.TaggedError<HandoffBranchDivergedError>()(
   "HandoffBranchDivergedError",
@@ -100,6 +110,7 @@ export type HandoffGitError =
   | HandoffTooLargeError
   | HandoffMissingBaseError
   | HandoffBranchCheckedOutError
+  | HandoffBranchSymbolicRefError
   | HandoffBranchDivergedError
   | HandoffGitStepError;
 
@@ -374,6 +385,9 @@ const make = Effect.gen(function* () {
       let branch = input.branch;
       if (branch !== null) {
         const ref = `refs/heads/${branch}`;
+        if (yield* ok(input.repoRoot, ["symbolic-ref", "--quiet", ref])) {
+          return yield* new HandoffBranchSymbolicRefError({ branch });
+        }
         const existing = yield* git(input.repoRoot, ["rev-parse", "--verify", "--quiet", ref], {
           allowNonZeroExit: true,
         });
@@ -389,16 +403,22 @@ const make = Effect.gen(function* () {
               return yield* new HandoffBranchDivergedError({ branch });
             }
             // Compare-and-swap: fails if the branch moved since it was read.
-            yield* git(input.repoRoot, ["update-ref", ref, input.tip, current]);
+            yield* git(input.repoRoot, ["update-ref", "--no-deref", ref, input.tip, current]);
             undo.push(
-              git(input.repoRoot, ["update-ref", ref, current, input.tip]).pipe(Effect.ignore),
+              git(input.repoRoot, ["update-ref", "--no-deref", ref, current, input.tip]).pipe(
+                Effect.ignore,
+              ),
             );
           }
           if (checkedOut) branch = null;
         } else {
-          yield* git(input.repoRoot, ["update-ref", ref, input.tip, ""]);
+          yield* git(input.repoRoot, ["update-ref", "--no-deref", ref, input.tip, ""]);
           // Only while it is still the tip: a branch someone moved on since keeps their commits.
-          undo.push(git(input.repoRoot, ["update-ref", "-d", ref, input.tip]).pipe(Effect.ignore));
+          undo.push(
+            git(input.repoRoot, ["update-ref", "--no-deref", "-d", ref, input.tip]).pipe(
+              Effect.ignore,
+            ),
+          );
         }
       }
       // The removal below is forced, so it must never meet a checkout that was already there.

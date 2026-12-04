@@ -9,13 +9,17 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { type IssueCommentAudience, IssueTrackerKind } from "@t3tools/contracts";
 import {
   IssueTrackerError,
   type IssueTrackerCredential,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import {
+  HostAddressResolver,
+  reachesInternalNetwork,
+} from "@t3tools/source-control-core/server/outboundAddress";
 import { isInternalNetworkHost } from "@t3tools/source-control-core/shared/outboundHost";
 
 import type { AdfNode } from "./adf.ts";
@@ -25,6 +29,8 @@ const REQUEST_TIMEOUT = "30 seconds";
 const PAGE = 100;
 /** Pages read of a list that only feeds a picker; past it the list is reported truncated. */
 const MAX_PAGES = 5;
+export const PRIVATE_SITE_REFUSAL =
+  "The Jira site resolves to this machine or a private network, so the API token is not sent there.";
 
 const User = Schema.Struct({
   accountId: Schema.String,
@@ -252,6 +258,7 @@ export class JiraApi extends Context.Service<
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
+  const resolveHostAddresses = yield* HostAddressResolver;
 
   const storedSite = (operation: string) =>
     host.credentials.get(KIND).pipe(
@@ -322,13 +329,24 @@ export const make = Effect.gen(function* () {
       fail(operation, "failed", "Jira could not be reached.", { cause });
     // The deadline covers the body too: a site can send its headers and then stall.
     return yield* Effect.gen(function* () {
+      const isSiteInternal = yield* reachesInternalNetwork(
+        new URL(site.origin).hostname,
+        resolveHostAddresses,
+      ).pipe(Effect.mapError(unreachable));
+      if (isSiteInternal) {
+        return yield* fail(operation, "failed", PRIVATE_SITE_REFUSAL);
+      }
       const response = yield* httpClient
         .execute(
           request.body === undefined
             ? base
             : base.pipe(HttpClientRequest.bodyJsonUnsafe(request.body)),
         )
-        .pipe(Effect.mapError(unreachable));
+        .pipe(
+          // A redirect would carry the email and token to wherever it points.
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+          Effect.mapError(unreachable),
+        );
       if (response.status < 200 || response.status >= 300) {
         return yield* refusal(operation, response);
       }

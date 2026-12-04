@@ -114,6 +114,9 @@ fi
 # the expansion module may not read the raw host or login-shell environment itself.
 mcp_references=apps/server/src/mcp/mcpEnvironmentReferences.ts
 raw_env_reader='HostProcess\.Environment|process\.env|readLoginShell|LoginShellEnvironment|refreshPathFromLoginShell|os-jank'
+if [ -z "$(committed_file "$mcp_references")" ]; then
+  fail "$mcp_references is missing; the MCP reference check has nothing to inspect"
+fi
 mcp_raw_env_reads="$(source_matches "$raw_env_reader" "$mcp_references")" || exit 2
 if [ -n "$mcp_raw_env_reads" ]; then
   fail "$mcp_references must expand references from the sanitized provider environment:"
@@ -154,10 +157,11 @@ if [ -n "$telemetry_dependencies" ]; then
 fi
 
 # Reviewed files that hand over the full host environment (`...process.env`, `env: process.env`,
-# `Object.assign(x, process.env)`, `...(yield* HostProcess.Environment)`,
+# `Object.assign(x, process.env)`, the inline `...(yield* HostProcess.Environment)` spread,
 # `env: yield* HostProcess.Environment`, or a `?? process.env` / `?? hostEnvironment` fallback), with
 # the most such lines each may hold. A provider CLI must get the sanitized environment instead; a new
-# or extra site fails until someone reviews it here.
+# or extra site fails until someone reviews it here. Only those literal forms are caught: binding
+# HostProcess.Environment to a variable and spreading that variable passes unnoticed.
 reviewed_env_spreads() {
   cat <<'EOF'
 apps/desktop/scripts/dev-electron.mjs 1
@@ -243,7 +247,7 @@ unreviewed_env_spreads="$(printf '%s\n' "$env_handover_matches" \
          }' \
     <(reviewed_env_spreads) - | sort)"
 if [ -n "$unreviewed_env_spreads" ]; then
-  fail "child processes get the full host environment (process.env) in unreviewed code:"
+  fail "child processes get the full host environment (process.env or an inline HostProcess.Environment spread) in unreviewed code:"
   echo "$unreviewed_env_spreads"
 fi
 

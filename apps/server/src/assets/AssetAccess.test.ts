@@ -623,7 +623,7 @@ describe("AssetAccess", () => {
   );
 
   it.effect.skipIf(!symlinksSupported)(
-    "serves only the target file through a folder linked in from outside the workspace",
+    "serves only the target file through a folder linked in from outside the workspace when allowOutOfWorkspaceFileReads is enabled",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -638,7 +638,7 @@ describe("AssetAccess", () => {
         yield* fs.writeFileString(path.join(outside, "specs", "style.css"), "p {}");
         yield* fs.symlink(outside, path.join(root, "_files"));
 
-        for (const resource of [
+        const resources = [
           {
             _tag: "workspace-file",
             threadId: ThreadId.make("thread-1"),
@@ -650,18 +650,33 @@ describe("AssetAccess", () => {
             threadId: ThreadId.make("thread-1"),
             path: "_files/specs/page.html",
           },
-        ] as const) {
-          const result = yield* issueAssetUrl({ resource, workspaceRoot: root });
+        ] as const;
+        for (const resource of resources) {
+          const error = yield* issueAssetUrl({ resource, workspaceRoot: root }).pipe(Effect.flip);
+          expect(error._tag).toBe("AssetWorkspaceAssetNotFoundError");
+        }
+
+        const optedInLayer = ServerSettings.ServerSettingsService.layerTest({
+          allowOutOfWorkspaceFileReads: true,
+        });
+        for (const resource of resources) {
+          const result = yield* issueAssetUrl({ resource, workspaceRoot: root }).pipe(
+            Effect.provide(optedInLayer),
+          );
           const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
           const separator = suffix.indexOf("/");
           const token = suffix.slice(0, separator);
           const fileName = path.basename(resource.path);
-          expect(yield* resolveAsset(token, fileName)).toMatchObject({
+          expect(
+            yield* resolveAsset(token, fileName).pipe(Effect.provide(optedInLayer)),
+          ).toMatchObject({
             kind: "file",
             path: yield* fs.realPath(path.join(outside, "specs", fileName)),
           });
           // The grant covers the one file, never its neighbours.
-          expect(yield* resolveAsset(token, "style.css")).toBeNull();
+          expect(
+            yield* resolveAsset(token, "style.css").pipe(Effect.provide(optedInLayer)),
+          ).toBeNull();
         }
       }).pipe(Effect.provide(layerTest)),
   );
